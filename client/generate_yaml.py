@@ -151,10 +151,27 @@ def render_proxy(node: dict, name_override: str | None = None, dialer: str | Non
             f"    skip-cert-verify: {q(bool(node.get('skip_cert_verify', False)))}",
         ]
     elif ntype == "trojan":
+        # edgetunnel 入口实测形态是 trojan + ws（+ ech），ws 字段不能丢：
+        # 丢了 ws-opts 的节点握手必失败（真实参数试跑抓出，2026-12-15）。
         lines += [
             f"    password: {q(node['password'])}",
             f"    sni: {q(node.get('sni', server))}",
+            f"    skip-cert-verify: {q(bool(node.get('skip_cert_verify', False)))}",
         ]
+        if node.get("ws_path"):
+            lines += [
+                "    network: ws",
+                "    ws-opts:",
+                f"      path: {q(node['ws_path'])}",
+                "      headers:",
+                f"        Host: {q(node.get('ws_host', node.get('sni', server)))}",
+            ]
+        if node.get("ech_query_server_name"):
+            lines += [
+                "    ech-opts:",
+                "      enable: true",
+                f"      query-server-name: {q(node['ech_query_server_name'])}",
+            ]
     lines.append("    udp: true")
     if dialer:
         lines.append(f"    dialer-proxy: {q(dialer)}")

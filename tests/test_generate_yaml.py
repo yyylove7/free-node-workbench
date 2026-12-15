@@ -59,6 +59,21 @@ class GenerateYamlTest(unittest.TestCase):
         with self.assertRaises(SpecError):
             generate(spec)
 
+    def test_trojan_ws_entry_preserved(self):
+        # edgetunnel 入口真实形态：trojan + ws + ech，字段不许丢
+        spec = copy.deepcopy(SPEC)
+        spec["nodes"][0] = {
+            "name": "edge-trojan", "type": "trojan", "role": "entry",
+            "server": "203.0.113.20", "port": 443, "password": "secret-x",
+            "sni": "node.mydomain.org", "ws_path": "/?ed=2560",
+            "ws_host": "node.mydomain.org", "skip_cert_verify": True,
+            "ech_query_server_name": "cloudflare-ech.com", "bandwidth_mbps": 50,
+        }
+        text, _ = generate(spec)
+        for token in ("network: ws", "ws-opts:", "ech-opts:",
+                      "skip-cert-verify: true"):
+            self.assertIn(token, text)
+
     def test_yaml_parses_and_references_resolve(self):
         import yaml
         text, _ = generate(copy.deepcopy(SPEC))
