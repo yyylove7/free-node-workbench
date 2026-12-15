@@ -1,0 +1,331 @@
+#!/usr/bin/env python3
+"""节点参数 -> Clash / Mihomo YAML 生成器（零依赖，纯标准库）。
+
+设计原则（来自实测踩坑，改动前先读 docs/pitfalls.md）：
+1. AUTO 用 fallback 按「标注带宽」排序，不用 url-test 按延迟选：
+   低延迟不等于下载快，延迟最优的入口可能晚高峰只有几 Mbps。
+2. 固定出口节点（role=exit）默认生成一份链式副本（dialer-proxy 指向
+   前置中转组），凭证字段逐字复制源节点，并输出哈希清单供机检比对：
+   只换 server/SNI、凭证抄错 = 握手必失败，必须能被脚本查出来。
+3. 本地网络无 IPv6 时，IPv6 字面量服务器的直连版自动剔除，只留链式版；
+   剔除动作写进生成报告，不许静默丢节点。
+4. 生成物含 UUID/密码，等于密码本身：默认输出到当前目录，
+   .gitignore 已覆盖 *.local.yaml / *.local.json，禁止提交到 Git。
+
+用法：
+    python3 generate_yaml.py examples/example.spec.json -o config.local.yaml
+    python3 generate_yaml.py my.spec.local.json -o config.local.yaml --manifest manifest.local.json
+"""
+from __future__ import annotations
+
+import argparse
+import hashlib
+import ipaddress
+import json
+import re
+import sys
+from pathlib import Path
+
+UUID_RE = re.compile(
+    r"^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$"
+)
+PLACEHOLDER_MARKERS = ("CHANGE_ME", "YOUR_", "<", "example.com", "00000000-0000")
+
+# 每种节点类型的必填字段。缺字段直接报错，不生成半成品配置。
+REQUIRED = {
+    "vless": ("server", "port", "uuid", "servername"),
+    "vless-reality": ("server", "port", "uuid", "servername", "public_key", "short_id"),
+    "hysteria2": ("server", "port", "password"),
+    "trojan": ("server", "port", "password"),
+}
+CREDENTIAL_FIELDS = ("uuid", "password", "public_key", "short_id")
+
+
+class SpecError(ValueError):
+    pass
+
+
+def is_ipv6_literal(server: str) -> bool:
+    host = server.strip().strip("[]")
+    try:
+        return isinstance(ipaddress.ip_address(host), ipaddress.IPv6Address)
+    except ValueError:
+        return False
+
+
+def credential_hash(node: dict) -> str:
+    """凭证字段的哈希：清单里只存哈希，不存明文，仍可逐字比对。"""
+    payload = "|".join(str(node.get(f, "")) for f in CREDENTIAL_FIELDS)
+    return hashlib.sha256(payload.encode()).hexdigest()[:16]
+
+
+def validate(spec: dict) -> list[str]:
+    warnings: list[str] = []
+    nodes = spec.get("nodes")
+    if not isinstance(nodes, list) or not nodes:
+        raise SpecError("spec.nodes 必须是非空数组")
+    seen: set[str] = set()
+    for i, node in enumerate(nodes):
+        where = f"nodes[{i}]"
+        name = node.get("name")
+        if not name or not isinstance(name, str):
+            raise SpecError(f"{where} 缺 name")
+        if name in seen:
+            raise SpecError(f"节点名重复：{name}")
+        seen.add(name)
+        ntype = node.get("type")
+        if ntype not in REQUIRED:
+            raise SpecError(f"{where} {name}: 不支持的 type={ntype!r}，支持 {sorted(REQUIRED)}")
+        for field in REQUIRED[ntype]:
+            value = node.get(field)
+            if value in (None, ""):
+                raise SpecError(f"{where} {name}: 缺必填字段 {field}")
+            if isinstance(value, str) and any(m in value for m in PLACEHOLDER_MARKERS):
+                raise SpecError(f"{where} {name}: 字段 {field} 还是占位符，先填真实参数")
+        if "uuid" in node and not UUID_RE.match(str(node["uuid"])):
+            raise SpecError(f"{where} {name}: uuid 格式不对")
+        port = node.get("port")
+        if not isinstance(port, int) or not (1 <= port <= 65535):
+            raise SpecError(f"{where} {name}: port 必须是 1-65535 的整数")
+        if node.get("role") not in ("entry", "exit"):
+            raise SpecError(f"{where} {name}: role 必须是 entry（入口池）或 exit（固定出口）")
+        if "bandwidth_mbps" not in node:
+            warnings.append(f"{name} 未标注 bandwidth_mbps，AUTO 排序按 0 处理（建议实测后标注）")
+    if not any(n["role"] == "entry" for n in nodes):
+        warnings.append("没有 entry 入口节点：链式出口和 Apple出口将无池可用")
+    if not any(n["role"] == "exit" for n in nodes):
+        warnings.append("没有 exit 固定出口：AI出口只能落入口池，登录类服务有跳 IP 风险")
+    return warnings
+
+
+def sorted_by_bandwidth(nodes: list[dict]) -> list[dict]:
+    return sorted(nodes, key=lambda n: float(n.get("bandwidth_mbps") or 0), reverse=True)
+
+
+def q(value) -> str:
+    """YAML 标量：统一双引号转义，避免特殊字符（路径、密码）破坏结构。"""
+    if isinstance(value, bool):
+        return "true" if value else "false"
+    if isinstance(value, (int, float)):
+        return str(value)
+    return json.dumps(str(value), ensure_ascii=False)
+
+
+def render_proxy(node: dict, name_override: str | None = None, dialer: str | None = None) -> list[str]:
+    name = name_override or node["name"]
+    ntype = node["type"]
+    server = str(node["server"]).strip().strip("[]")
+    lines = [
+        f"  - name: {q(name)}",
+        f"    type: {'vless' if ntype.startswith('vless') else ntype}",
+        f"    server: {q(server)}",
+        f"    port: {node['port']}",
+    ]
+    if ntype.startswith("vless"):
+        lines += [
+            f"    uuid: {q(node['uuid'])}",
+            "    network: " + ("ws" if node.get("ws_path") else "tcp"),
+            "    tls: true",
+            f"    servername: {q(node['servername'])}",
+            f"    client-fingerprint: {q(node.get('fingerprint', 'chrome'))}",
+        ]
+        if node.get("flow"):
+            lines.append(f"    flow: {q(node['flow'])}")
+        if ntype == "vless-reality":
+            lines += [
+                "    reality-opts:",
+                f"      public-key: {q(node['public_key'])}",
+                f"      short-id: {q(node['short_id'])}",
+            ]
+        if node.get("ws_path"):
+            lines += [
+                "    ws-opts:",
+                f"      path: {q(node['ws_path'])}",
+                "      headers:",
+                f"        Host: {q(node.get('ws_host', node['servername']))}",
+            ]
+    elif ntype == "hysteria2":
+        lines += [
+            f"    password: {q(node['password'])}",
+            f"    sni: {q(node.get('sni', server))}",
+            f"    skip-cert-verify: {q(bool(node.get('skip_cert_verify', False)))}",
+        ]
+    elif ntype == "trojan":
+        lines += [
+            f"    password: {q(node['password'])}",
+            f"    sni: {q(node.get('sni', server))}",
+        ]
+    lines.append("    udp: true")
+    if dialer:
+        lines.append(f"    dialer-proxy: {q(dialer)}")
+    return lines
+
+
+AI_DOMAINS = [
+    "openai.com", "chatgpt.com", "anthropic.com", "claude.ai", "claude.com",
+    "gemini.google.com", "aistudio.google.com", "generativelanguage.googleapis.com",
+    "googleapis.com", "gstatic.com", "google.com", "googlevideo.com",
+    "youtube.com", "ytimg.com",
+]
+APPLE_DOMAINS = [
+    "apple.com", "icloud.com", "mzstatic.com", "itunes.apple.com",
+    "apps.apple.com", "appleid.apple.com",
+]
+
+
+def generate(spec: dict) -> tuple[str, dict]:
+    warnings = validate(spec)
+    ipv6_local = bool(spec.get("ipv6", False))
+    adblock = bool(spec.get("adblock", False))
+    profile = spec.get("profile", "phone")
+
+    entries = sorted_by_bandwidth([n for n in spec["nodes"] if n["role"] == "entry"])
+    exits = sorted_by_bandwidth([n for n in spec["nodes"] if n["role"] == "exit"])
+
+    proxy_lines: list[str] = []
+    manifest_nodes: dict[str, dict] = {}
+    auto_members: list[str] = []
+    ai_members: list[str] = []
+    dropped: list[str] = []
+
+    def add(node, name=None, dialer=None):
+        proxy_lines.extend(render_proxy(node, name_override=name, dialer=dialer))
+        manifest_nodes[name or node["name"]] = {
+            "source": node["name"],
+            "credential_sha256_16": credential_hash(node),
+            "chained": bool(dialer),
+        }
+
+    for node in entries:
+        add(node)
+        auto_members.append(node["name"])
+
+    for node in exits:
+        chained_name = f"{node['name']}-链式"
+        # 链式版永远生成（有入口池时）：本地无 IPv6、直连被墙时靠它。
+        if entries:
+            add(node, name=chained_name, dialer="前置中转")
+            ai_members.append(chained_name)
+        if is_ipv6_literal(str(node["server"])) and not ipv6_local:
+            dropped.append(f"{node['name']} 直连版（IPv6 服务器但本地网络无 IPv6，只留链式版）")
+        else:
+            add(node)
+            auto_members.insert(0, node["name"])  # 固定出口直连排 AUTO 前面
+            ai_members.append(node["name"])
+
+    entry_names = [n["name"] for n in entries]
+    apple_members = entry_names + [m for m in ai_members] + ["AUTO"]
+    # 去重保序
+    apple_members = list(dict.fromkeys(apple_members))
+
+    def group(name, gtype, members, extra=()):
+        lines = [f"  - name: {q(name)}", f"    type: {gtype}", "    proxies:"]
+        lines += [f"      - {q(m)}" for m in members]
+        lines += list(extra)
+        return lines
+
+    health = [
+        "    url: \"https://www.gstatic.com/generate_204\"",
+        "    interval: 300",
+        "    lazy: true",
+    ]
+    group_lines: list[str] = []
+    if entry_names:
+        group_lines += group("前置中转", "fallback", entry_names, health)
+    group_lines += group("AUTO", "fallback", auto_members, health)
+    group_lines += group("AI出口", "select", ai_members + ["AUTO"])
+    group_lines += group("Apple出口", "select", apple_members)
+    group_lines += group("PROXY", "select", ["AUTO"] + auto_members)
+
+    rule_lines = [
+        "  # 局域网/私有地址直连：投屏、局域网发现、路由器管理页",
+        "  - IP-CIDR,127.0.0.0/8,DIRECT,no-resolve",
+        "  - IP-CIDR,192.168.0.0/16,DIRECT,no-resolve",
+        "  - IP-CIDR,10.0.0.0/8,DIRECT,no-resolve",
+        "  - IP-CIDR,172.16.0.0/12,DIRECT,no-resolve",
+        "  - DOMAIN-SUFFIX,local,DIRECT",
+        "  - DOMAIN-SUFFIX,lan,DIRECT",
+    ]
+    if adblock:
+        rule_lines.append("  - GEOSITE,category-ads-all,REJECT")
+    rule_lines.append("  # AI / Google / YouTube 走固定出口（无固定出口时自动落 AUTO）")
+    rule_lines += [f"  - DOMAIN-SUFFIX,{d},AI出口" for d in AI_DOMAINS]
+    rule_lines.append("  # Apple 美区服务走 Apple出口（机房 IP 常被商店端点拦，优先入口池）")
+    rule_lines += [f"  - DOMAIN-SUFFIX,{d},Apple出口" for d in APPLE_DOMAINS]
+    rule_lines += [
+        "  - GEOSITE,cn,DIRECT",
+        "  - GEOIP,CN,DIRECT,no-resolve",
+        "  - MATCH,PROXY",
+    ]
+
+    header = [
+        "# 由 free-node-workbench 生成。含节点凭证 = 密码本身，禁止公开分享/提交 Git。",
+        f"# profile={profile} carrier={spec.get('carrier', 'unknown')} ipv6_local={ipv6_local}",
+        f"mixed-port: {7890 if profile != 'router' else 7890}",
+        "allow-lan: " + ("true" if profile == "router" else "false"),
+        "mode: rule",
+        "log-level: info",
+        f"ipv6: {q(ipv6_local)}",
+        "unified-delay: true",
+        "tcp-concurrent: true",
+        "geo-auto-update: true",
+        "geo-update-interval: 24",
+        "dns:",
+        "  enable: true",
+        f"  ipv6: {q(ipv6_local)}",
+        "  enhanced-mode: fake-ip",
+        "  fake-ip-range: 198.18.0.1/16",
+        "  fake-ip-filter:",
+        "    - \"*.lan\"",
+        "    - \"*.local\"",
+        "    - \"+.msftconnecttest.com\"",
+        "  respect-rules: true",
+        "  nameserver:",
+        "    - https://dns.alidns.com/dns-query",
+        "    - https://doh.pub/dns-query",
+        "  proxy-server-nameserver:",
+        "    - https://dns.alidns.com/dns-query",
+        "  nameserver-policy:",
+        "    \"geosite:cn\":",
+        "      - https://dns.alidns.com/dns-query",
+        "      - https://doh.pub/dns-query",
+        "proxies:",
+    ]
+    text = "\n".join(header + proxy_lines + ["proxy-groups:"] + group_lines
+                     + ["rules:"] + rule_lines) + "\n"
+    manifest = {
+        "generator": "free-node-workbench/client/generate_yaml.py",
+        "nodes": manifest_nodes,
+        "dropped": dropped,
+        "warnings": warnings,
+    }
+    return text, manifest
+
+
+def main(argv=None) -> int:
+    ap = argparse.ArgumentParser(description="节点参数 -> Clash/Mihomo YAML")
+    ap.add_argument("spec", help="节点参数 JSON（真实参数请用 *.local.json，勿提交 Git）")
+    ap.add_argument("-o", "--out", default="config.local.yaml")
+    ap.add_argument("--manifest", default=None, help="凭证哈希清单输出路径（建议 manifest.local.json）")
+    args = ap.parse_args(argv)
+    spec = json.loads(Path(args.spec).read_text(encoding="utf-8"))
+    try:
+        text, manifest = generate(spec)
+    except SpecError as exc:
+        print(f"生成失败：{exc}", file=sys.stderr)
+        return 2
+    Path(args.out).write_text(text, encoding="utf-8")
+    if args.manifest:
+        Path(args.manifest).write_text(
+            json.dumps(manifest, ensure_ascii=False, indent=2), encoding="utf-8")
+    print(f"已生成 {args.out}（{len(manifest['nodes'])} 个节点条目）")
+    for item in manifest["dropped"]:
+        print(f"  剔除：{item}")
+    for item in manifest["warnings"]:
+        print(f"  警告：{item}")
+    print("提醒：生成物含凭证，等于密码，不要公开分享。")
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

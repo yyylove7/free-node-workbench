@@ -1,0 +1,12 @@
+# 含凭证的文件永不进 Git：YAML/订阅/spec 等于密码
+*.local.yaml
+*.local.yml
+*.local.json
+config.yaml
+config.yml
+manifest.json
+.env
+.env.*
+__pycache__/
+*.pyc
+.DS_Store
