@@ -37,8 +37,10 @@ REQUIRED = {
     "vless-reality": ("server", "port", "uuid", "servername", "public_key", "short_id"),
     "hysteria2": ("server", "port", "password"),
     "trojan": ("server", "port", "password"),
+    # WARP MASQUE（usque 注册）：private_key 等于账号密码，禁止外发。
+    "masque": ("server", "port", "private_key", "public_key", "ip"),
 }
-CREDENTIAL_FIELDS = ("uuid", "password", "public_key", "short_id")
+CREDENTIAL_FIELDS = ("uuid", "password", "public_key", "short_id", "private_key")
 
 
 class SpecError(ValueError):
@@ -89,7 +91,7 @@ def validate(spec: dict) -> list[str]:
             raise SpecError(f"{where} {name}: port 必须是 1-65535 的整数")
         if node.get("role") not in ("entry", "exit"):
             raise SpecError(f"{where} {name}: role 必须是 entry（入口池）或 exit（固定出口）")
-        if "bandwidth_mbps" not in node:
+        if "bandwidth_mbps" not in node and ntype != "masque":  # masque 同账号接入点不比带宽
             warnings.append(f"{name} 未标注 bandwidth_mbps，AUTO 排序按 0 处理（建议实测后标注）")
     if not any(n["role"] == "entry" for n in nodes):
         warnings.append("没有 entry 入口节点：链式出口和 Apple出口将无池可用")
@@ -172,6 +174,20 @@ def render_proxy(node: dict, name_override: str | None = None, dialer: str | Non
                 "      enable: true",
                 f"      query-server-name: {q(node['ech_query_server_name'])}",
             ]
+    elif ntype == "masque":
+        lines += [
+            f"    private-key: {q(node['private_key'])}",
+            f"    public-key: {q(node['public_key'])}",
+            f"    ip: {q(node['ip'])}",
+        ]
+        if node.get("ipv6"):
+            lines.append(f"    ipv6: {q(node['ipv6'])}")
+        lines += [
+            f"    mtu: {int(node.get('mtu', 1280))}",
+            f"    network: {q(node.get('network', 'h3'))}",
+            f"    sni: {q(node.get('sni', 'consumer-masque.cloudflareclient.com'))}",
+            f"    congestion-controller: {q(node.get('congestion_controller', 'bbr'))}",
+        ]
     lines.append("    udp: true")
     if dialer:
         lines.append(f"    dialer-proxy: {q(dialer)}")

@@ -88,3 +88,20 @@ class GenerateYamlTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class TestMasque(unittest.TestCase):
+    def test_warp_masque_expansion(self):
+        sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "client"))
+        import warp_masque
+        cfg = {
+            "private_key": "FAKEPRIVATE==",
+            "endpoint_pub_key": "-----BEGIN PUBLIC KEY-----\nAAAA\nBBBB==\n-----END PUBLIC KEY-----\n",
+            "ipv4": "172.16.0.2",
+            "ipv6": "2606:4700:110::1",
+        }
+        spec = warp_masque.build_spec(cfg)
+        self.assertEqual(len(spec["nodes"]), 28)
+        yaml_text, _ = generate(spec)
+        self.assertEqual(yaml_text.count("type: masque"), 28)
+        self.assertIn("AAAABBBB==", yaml_text)
