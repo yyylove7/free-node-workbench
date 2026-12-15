@@ -6,8 +6,13 @@ usque register 一次生成 config.json（含 private_key，等于账号密码�
 出口 IP 相同，多节点只为某个地址被墙/限速时自动换一个。
 
 用法：
-    python3 warp_masque.py config.json -o warp.spec.local.json
+    python3 warp_masque.py config.json -o warp.spec.local.json          # Clash/Mihomo
     python3 generate_yaml.py warp.spec.local.json -o config.local.yaml
+    python3 warp_masque.py config.json --format shadowrocket -o warp.local.txt
+    python3 warp_masque.py config.json --format xray -o warp.xray.local.json
+
+Surge 不支持 MASQUE：走 WireGuard 版 WARP（wgcf 注册，另一套密钥），
+见 routes/warp-masque/README.md 的客户端矩阵。
 
 注意：masque 节点只有 mihomo Alpha 内核支持，稳定版导入会报
 unsupport proxy type: masque。ClashMi / Shadowrocket 可用。
@@ -64,17 +69,65 @@ def build_spec(cfg: dict, ipv6_local: bool = False) -> dict:
     return {"profile": "phone", "ipv6": ipv6_local, "adblock": True, "nodes": nodes}
 
 
+def shadowrocket_links(spec: dict) -> str:
+    """小火箭 masque:// 链接，一行一个接入点（它不吃 YAML）。"""
+    from urllib.parse import quote
+    lines = []
+    for n in spec["nodes"]:
+        addr = n["ip"] + ("," + n["ipv6"] if n.get("ipv6") else "")
+        q = (f"publickey={quote(n['public_key'], safe='')}"
+             f"&address={quote(addr, safe='')}"
+             f"&sni={n['sni']}&mtu={n['mtu']}&transport=h3")
+        lines.append(
+            f"masque://{quote(n['private_key'], safe='')}@{n['server']}:{n['port']}"
+            f"?{q}#{quote(n['name'])}")
+    return "\n".join(lines) + "\n"
+
+
+def xray_config(spec: dict) -> dict:
+    """v2rayN/v2rayNG（Xray 内核）MASQUE 出站，需较新内核。"""
+    outbounds = []
+    for n in spec["nodes"]:
+        addrs = [n["ip"]] + ([n["ipv6"]] if n.get("ipv6") else [])
+        outbounds.append({
+            "tag": n["name"],
+            "protocol": "masque",
+            "settings": {"address": n["server"], "port": n["port"]},
+            "streamSettings": {
+                "method": "masque",
+                "masqueSettings": {"warp": {
+                    "privateKey": n["private_key"],
+                    "publicKey": n["public_key"],
+                    "address": addrs,
+                }},
+                "security": "tls",
+                "tlsSettings": {"serverName": n["sni"], "alpn": ["h3"]},
+            },
+        })
+    outbounds.append({"tag": "direct", "protocol": "freedom"})
+    return {"outbounds": outbounds}
+
+
 def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__)
     ap.add_argument("config", help="usque register 生成的 config.json")
     ap.add_argument("-o", "--output", default="warp.spec.local.json")
     ap.add_argument("--ipv6", action="store_true", help="本地网络有 IPv6 时带上 v6 接入点")
+    ap.add_argument("--format", choices=["clash", "shadowrocket", "xray"],
+                    default="clash", help="导出格式：clash=节点参数spec，shadowrocket=masque://链接，xray=v2rayN出站JSON")
     args = ap.parse_args()
     cfg = json.loads(Path(args.config).read_text(encoding="utf-8"))
     spec = build_spec(cfg, ipv6_local=args.ipv6)
-    Path(args.output).write_text(
-        json.dumps(spec, ensure_ascii=False, indent=2), encoding="utf-8")
-    print(f"已生成 {args.output}：{len(spec['nodes'])} 个 WARP MASQUE 接入点")
+    if args.format == "shadowrocket":
+        Path(args.output).write_text(shadowrocket_links(spec), encoding="utf-8")
+    elif args.format == "xray":
+        Path(args.output).write_text(
+            json.dumps(xray_config(spec), ensure_ascii=False, indent=2),
+            encoding="utf-8")
+    else:
+        Path(args.output).write_text(
+            json.dumps(spec, ensure_ascii=False, indent=2), encoding="utf-8")
+    print(f"已生成 {args.output}（{args.format}）：{len(spec['nodes'])} 个 WARP MASQUE 接入点")
     print("提醒：spec 含 private_key，等于账号密码，不要外发、不要提交 Git。")
     return 0
 

@@ -34,3 +34,15 @@ Agent 三步全自动，人只确认一次条款：
   换一套密钥。
 - Cloudflare 优选 IP 对 MASQUE 无效（专用接入段，不共享 CDN 入口）；
   engage.cloudflareclient.com 是 WireGuard 段，只能当 SNI 不能当服务器。
+
+## 客户端矩阵（先问用户用什么，再选导出格式）
+
+| 客户端 | 支持 | 导出方式 |
+|---|---|---|
+| ClashMi / Clash Verge Rev(Alpha) / FlClash | MASQUE | 默认 spec → generate_yaml.py 出 YAML |
+| Shadowrocket（小火箭）/ Stash | MASQUE，不吃 YAML、不支持链式 | `--format shadowrocket` 出 masque:// 链接，一行一个，复制导入 |
+| v2rayN / v2rayNG（Xray 内核） | MASQUE（需较新内核，旧内核不认） | `--format xray` 出出站 JSON，导入自定义出站 |
+| Surge / Quantumult X / Karing | 不支持 MASQUE | 改走 WireGuard 版 WARP：wgcf register + wgcf generate 生成 WireGuard 配置导入（另一套 Curve25519 密钥，与 MASQUE 的 P-256 密钥不通用，不能拿同一份 config.json 转换）；WireGuard 走 UDP，限速网络不如 MASQUE |
+
+验收时按客户端实际导入结果为准：导入报错先查内核版本，
+不许把「生成成功」报成「能用」。
