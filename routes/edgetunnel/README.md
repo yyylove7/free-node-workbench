@@ -8,8 +8,28 @@
 
 - 单独注册的 Cloudflare 账号（邮箱已验证）。Workers 跑代理有违反
   Cloudflare 条款被封的可能，单独账号隔离风险，被封半小时重建。
-- 一个托管在该账号的域名。`*.workers.dev` 在国内不稳，
-  没有域名先走免费子域名/免费域名分支（可能需审核等待）。
+- 一个托管在该账号的域名。`*.workers.dev` 在国内被墙，不能用；
+  没有域名走下面的 DNSHE 默认路线，Agent 代办注册与托管。
+
+## 域名：DNSHE 申请 + 自动托管 Cloudflare（默认路线）
+
+1. Agent 打开 https://my.dnshe.com ，用户本人完成登录
+   （第三方账号 Google/微软/腾讯/网易，或邮箱验证码；Agent 不碰密码）。
+2. Agent 进入「Free Domains / 免费域名」，选根域名：
+   优先 `de5.net`；避开 `.com` 后缀（DNSHE 免费 .com 无法托管到 Cloudflare）；
+   电信宽带慎选 `ccwu.cc`（实测电信 DNS 拦截过该根下子域名解析）。
+   填前缀（用户指定或随机串），确认注册。免费账号额度约 5 个域名；
+   新注册默认 1 年期，到期前 180 天内可免费续期——交付时给用户设续期提醒。
+3. Agent 在 Cloudflare「添加站点」填该域名，选 Free 计划，
+   读出分配的两个 NS（形如 `xxx.ns.cloudflare.com`，每人不同，不许照抄示例）。
+4. Agent 回 DNSHE 域名管理 → 该域名「DNS服务器」，
+   把默认 `ns1/ns2.dnshe.com` 替换为 Cloudflare 的两个 NS，一键替换保存。
+5. Agent 回 Cloudflare 点「立即检查名称服务器」，轮询到状态 Active
+   才算托管完成（通常几分钟，最长 24 小时）。未 Active 前不许报完成，
+   等待期间可先做 Worker 本地准备。
+6. 失败分支：前缀被占换名；根域名不可用/额度用完换根重试一次；
+   仍失败转 eu.org 类免费子域名（人工审核，慢）并向用户说明，
+   不要退回 workers.dev 硬用。
 
 ## 部署
 
