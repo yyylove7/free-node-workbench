@@ -1,17 +1,68 @@
-# 全免费自建节点工作台
+# 全免费自建节点工作台 · Free Node Workbench
 
-把一套实测过的自建节点流程，做成**你的 AI Agent 能照单执行的工单**，
-最后导出一份能直接导入 Clash / Mihomo 的 YAML。全程 0 元。
+不用买机场、不用买服务器、不用绑卡。把仓库链接发给你的 AI Agent，
+它照工单全自动执行，最后给你一份能直接导入的节点配置。全程 0 元。
 
-- 不卖节点，不托管流量，不收集任何账号密码。
-- **默认极简路线零注册**：WARP MASQUE 一键注册（不用邮箱/域名/
-  Cloudflare 账号），Agent 生成 YAML 交付，5 分钟能用。
-  需要固定出口（AI 登录、Apple 美区）再升级进阶路线。
-- 进阶路线**一邮箱 + 一保险箱**：你准备一个专用邮箱和一个安全密码箱
-  （如 Agent 平台的 Secure Vault / 1Password），每个服务的独立强密码
-  只存保险箱，Agent 登录时由保险箱注入、全程不看明文，其余全自动。
-- 人只在三个关口出现：验证码（邮箱未连接 Agent 时转发一次）、
-  人机验证、绑卡验证（仅云厂商路线）。
+No paid proxy, no VPS, no credit card. Hand this repo to your AI agent;
+it follows the work order end to end and delivers an importable proxy
+config. Zero cost throughout.
+
+## 两种路线 · Two routes
+
+- **极简路线（默认，约 5 分钟）**：零注册流程。Agent 一键注册
+  Cloudflare WARP（MASQUE 协议），密钥本地生成，展开成 28 个接入点
+  （本地有 IPv6 则 56 个）生成配置。不用邮箱、域名、Cloudflare 账号。
+- **进阶路线（需要固定出口时）**：免费域名（DNSHE，Agent 代办申请并
+  自动托管到 Cloudflare）+ edgetunnel 入口池（按运营商优选）+
+  Oracle/GCP 免费机固定出口链式。凭据一邮箱一保险箱，密码只存
+  安全密码箱，Agent 不看明文。
+
+- **Simple route (default, ~5 min)**: no sign-up flow at all. The agent
+  registers Cloudflare WARP (MASQUE) in one step, generates keys
+  locally, expands them into 28 endpoints (56 with local IPv6) and
+  builds your config. No email, domain or Cloudflare account needed.
+- **Advanced route (fixed egress)**: free domain via DNSHE (agent
+  applies and hosts it on Cloudflare for you) + edgetunnel entry pool
+  tuned per carrier + a free Oracle/GCP instance as fixed chained
+  egress. One email + one password vault; the agent never sees
+  plaintext passwords.
+
+## 满足的需求 · What it covers
+
+- 日常上外网、YouTube 4K：极简路线够用，出口就近分配。
+- AI/Google 登录、Apple 美区等要固定地区的场景：进阶路线固定出口。
+- 隐私：节点全是自己的，密钥只在本地生成，不经第三方服务器；
+  生成物含凭证，禁止公开分享。
+- 新手友好：人只在验证码、人机验证、绑卡三个关口出现，其余全自动，
+  并逐项验收（测速、出口 IP、握手），未验项如实标注。
+
+- Everyday browsing and YouTube 4K: the simple route is enough.
+- Fixed-region needs (AI/Google sign-in, US Apple ID): use the
+  advanced route's fixed egress.
+- Privacy: every node is yours, keys are generated locally, nothing
+  passes through a third-party server. Generated files contain
+  credentials and must never be shared publicly.
+- Beginner-friendly: you only appear for verification codes, captcha
+  and card checks. Everything else is automated and verified step by
+  step, with anything unverified stated plainly.
+
+## 适配软件 · Supported clients
+
+| 客户端 Client | 导入方式 Import |
+|---|---|
+| ClashMi / Clash Verge Rev (Alpha 内核) / FlClash | YAML 直接导入 |
+| Shadowrocket（小火箭）/ Stash | masque:// 链接 |
+| v2rayN / v2rayNG（新版 Xray 内核） | 出站 JSON outbound JSON |
+| Surge / Quantumult X / Karing | 不支持 MASQUE，改走 WireGuard 版 WARP |
+
+说明：WARP 免费版出口国家不可选、会漂移；Workers 跑代理有封号风险
+（进阶路线用单独账号隔离）。细则见各路线文档，不藏着。
+
+Note: free WARP egress country cannot be chosen and may drift; running
+a proxy on Workers carries account-suspension risk (the advanced route
+isolates it in a separate account). Details are in the route docs.
+
+---
 
 ## 怎么用
 
