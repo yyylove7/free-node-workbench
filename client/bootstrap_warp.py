@@ -18,6 +18,7 @@ import shutil
 import stat
 import subprocess
 import sys
+import urllib.error
 import urllib.request
 import zipfile
 from pathlib import Path
@@ -62,27 +63,59 @@ def fetch_json(url: str) -> dict:
         return json.load(response)
 
 
+def _download_once(url: str, headers: dict, temporary: Path) -> tuple[str, int, str, bytes]:
+    request = urllib.request.Request(url, headers=headers)
+    hasher = hashlib.sha256(); total = 0; head = b""
+    with urllib.request.urlopen(request, timeout=60) as response, temporary.open("wb") as output:
+        content_type = response.headers.get_content_type()
+        while True:
+            chunk = response.read(1024 * 256)
+            if not chunk:
+                break
+            if len(head) < 4:
+                head = (head + chunk)[:4]
+            output.write(chunk); hasher.update(chunk); total += len(chunk)
+    return hasher.hexdigest(), total, content_type, head
+
+
 def download_verified(asset: dict, destination: Path) -> None:
     digest = str(asset.get("digest") or "")
     if not digest.startswith("sha256:"):
         raise RuntimeError("GitHub 没有给这个发布包 SHA-256，已停止，不运行未经校验的二进制。")
     expected = digest.split(":", 1)[1].lower()
-    request = urllib.request.Request(asset["browser_download_url"], headers={"User-Agent": "free-node-workbench"})
-    hasher = hashlib.sha256()
+    expected_size = asset.get("size")
     temporary = destination.with_suffix(destination.suffix + ".part")
-    with urllib.request.urlopen(request, timeout=60) as response, temporary.open("wb") as output:
-        while True:
-            chunk = response.read(1024 * 256)
-            if not chunk:
-                break
-            output.write(chunk)
-            hasher.update(chunk)
-    actual = hasher.hexdigest()
-    if actual != expected:
+    # 下载可干净重试一次；注册绝不重试。某些 Agent 代理会截断或改写
+    # browser_download_url 的响应，第二路走 GitHub API 的 asset 端点。
+    attempts = [
+        (asset["browser_download_url"], {"User-Agent": "free-node-workbench", "Accept-Encoding": "identity"}),
+    ]
+    if asset.get("url"):
+        attempts.append((asset["url"], {
+            "User-Agent": "free-node-workbench", "Accept-Encoding": "identity",
+            "Accept": "application/octet-stream",
+        }))
+    failures = []
+    for index, (url, headers) in enumerate(attempts, 1):
         temporary.unlink(missing_ok=True)
-        raise RuntimeError(f"usque 发布包校验失败：期望 {expected}，实际 {actual}。已删除下载文件。")
-    temporary.replace(destination)
-
+        try:
+            actual, total, content_type, head = _download_once(url, headers, temporary)
+        except OSError as exc:
+            failures.append(f"第{index}路网络错误 {exc}")
+            continue
+        if actual == expected and (not expected_size or total == expected_size) and head[:2] == b"PK":
+            temporary.replace(destination)
+            return
+        failures.append(
+            f"第{index}路 sha256={actual}，字节={total}/{expected_size or '?'}，"
+            f"Content-Type={content_type}，文件头={head.hex() or '空'}"
+        )
+        temporary.unlink(missing_ok=True)
+    raise RuntimeError(
+        f"usque 发布包两路下载都未通过校验，期望 sha256={expected}。"
+        + "；".join(failures)
+        + "。已删除下载文件，没有运行二进制，也没有注册。"
+    )
 
 def extract_usque(archive: Path, directory: Path) -> Path:
     with zipfile.ZipFile(archive) as bundle:
@@ -108,9 +141,28 @@ def ensure_usque(work: Path, supplied: str | None) -> tuple[Path, str]:
         if not path.is_file():
             raise RuntimeError(f"找不到你指定的 usque：{path}")
         return path, "用户提供的本地 usque"
-    release = fetch_json(LATEST_API)
     os_name, arch = platform_key()
-    asset = select_asset(release, os_name, arch)
+    try:
+        release = fetch_json(LATEST_API)
+        asset = select_asset(release, os_name, arch)
+    except (OSError, ValueError):
+        # GitHub API 匿名额度会耗尽；checksums.txt 是同一官方发布的校验清单。
+        url = "https://github.com/Diniboy1123/usque/releases/latest/download/checksums.txt"
+        request = urllib.request.Request(url, headers={"User-Agent": "free-node-workbench"})
+        with urllib.request.urlopen(request, timeout=30) as response:
+            lines = response.read().decode("utf-8", "replace").splitlines()
+        suffix = f"_{os_name}_{arch}.zip"
+        matches = []
+        for line in lines:
+            parts = line.split()
+            if len(parts) >= 2 and parts[-1].lstrip("*").endswith(suffix):
+                matches.append((parts[0], parts[-1].lstrip("*")))
+        if len(matches) != 1:
+            raise RuntimeError("GitHub API 不可用，官方 checksums.txt 里也找不到唯一匹配包，已停止。")
+        digest, name = matches[0]
+        release = {"tag_name": "latest"}
+        asset = {"name": name, "digest": f"sha256:{digest}", "size": None,
+                 "browser_download_url": f"https://github.com/Diniboy1123/usque/releases/latest/download/{name}"}
     archive = work / asset["name"]
     download_verified(asset, archive)
     return extract_usque(archive, work), f"官方 {release.get('tag_name', 'latest')} / {asset['name']}（SHA-256 已验）"
