@@ -1,7 +1,7 @@
 # Agent 总工单：全免费自建节点
 
 你（执行本工单的 AI Agent）的任务：为用户从零搭好一套全免费自建节点，
-最后交付一份通过验收的 Clash/Mihomo YAML。
+最后交付一份能导入用户客户端、并完成真机验收的配置。
 用户可能完全不懂原理；你负责执行和验证，用户只在标【本人操作】处出现。
 
 ## 铁律（违反任何一条 = 工单失败）
@@ -31,7 +31,40 @@ Agent 登录/注册时由保险箱在填写瞬间注入，Agent 本人不看明�
 6. **失败走分支，不硬闯。** 注册被风控、无容量、域名审核慢都是正常分支，
 工单里写了转哪条路线；不许反复重试触发更严风控（同类失败最多试 3 次）。
 
-## 阶段 0：摸清用户环境，选路线（先问，再动手）
+## 阶段 0：先验执行环境，再摸清用户环境
+
+### 0A. 执行环境门禁（第一步，不许跳）
+
+先运行：
+
+```bash
+python3 client/preflight.py
+```
+
+它只做 DNS 与 TLS 握手，不下载软件、不注册 WARP。能联网搜索不等于代码沙箱能联网：
+ChatGPT 手机版一类聊天产品常把浏览工具和代码环境分开，代码里连
+`github.com` 的 DNS 都解析不了。看到 `Could not resolve host` 时，不要判断成
+GitHub 故障，不要改 DNS、换镜像或反复重试。
+
+按判定走：
+
+- `READY`：当前 Agent 可以继续全自动执行。
+- `OFFLINE_SANDBOX`：当前 Agent 做不了下载和注册。不要只回复「请解决网络问题」，
+  要当场交接：让用户在自己的 Windows/macOS/Linux 电脑下载本仓库 ZIP 并解压，
+  Windows 运行 `powershell -ExecutionPolicy Bypass -File .\run-warp-local.ps1`，
+  macOS/Linux 运行 `./run-warp-local.sh`；小火箭加 `-Format shadowrocket`
+  （PowerShell）或 `--format shadowrocket`（Shell），v2rayN 同理换 `xray`。
+  也可以换到带联网虚拟机/本地终端的 Agent。手机聊天沙箱本身无法绕过这一关。
+- `GITHUB_UNREACHABLE`：WARP API 可达但 GitHub 下载链不通。用用户浏览器已下载的
+  官方 usque，并通过 `--usque` 指定；不使用来路不明的二进制或镜像包。
+- `CLOUDFLARE_UNREACHABLE` / `NETWORK_RESTRICTED`：本次停下，说明没有注册；
+  让用户换自己的网络或本地电脑后再跑一次，不连续重试。
+
+交接后不要让用户把 `config.json`、YAML、订阅链接或 `private_key` 发回聊天。
+这些文件只留在用户电脑；后续验收只需要客户端是否报错、出口地区/IP 是否变化、
+测速数字和错误原文（先删掉密钥）。
+
+### 0B. 用户环境与路线
 
 先问目标，默认极简路线（WARP MASQUE，零注册，见
 routes/warp-masque/README.md），跑通交付后再问要不要升级。
@@ -48,12 +81,24 @@ routes/warp-masque/README.md），跑通交付后再问要不要升级。
 - 运营商：移动 / 电信 / 联通（决定优选 IP 池）；主要使用场景是手机流量还是家里 WiFi
 - 家里宽带有无公网 IPv6（决定固定出口能否直连，还是必须链式）
 - 设备与客户端：iPhone（Clash Mi 等）/ 安卓 / Windows（Clash Verge 等）/ 路由器
-- 有没有自己的域名（没有 → 阶段 1 的域名分支）
-- 愿不愿意绑卡做云厂商验证（不愿意 → 只做第 1 层，并说明 AI 登录跳 IP 的取舍）
+- 只有需要固定出口时才继续问：有没有自己的域名、愿不愿意绑卡做云厂商验证
 
-验收：把以上六项复述给用户确认。
+验收：复述环境判定、客户端与路线给用户确认。极简路线不要为了凑表追问域名和绑卡。
 
-## 阶段 1：第 1 层入口（Cloudflare edgetunnel）
+## 阶段 1：默认极简路线（WARP MASQUE）
+
+细则见 `routes/warp-masque/README.md`。`READY` 环境直接运行
+`python3 client/bootstrap_warp.py --format <clash|shadowrocket|xray>`：
+脚本复查网络，下载与系统匹配的官方 usque 并校验 GitHub SHA-256，
+取得用户对 Cloudflare Application Terms 的明确同意后只注册一次，
+随后在本地生成所选客户端配置。已有 `config.json` 时必须复用，不重复注册；
+注册失败就停，429 不自动重试。
+
+脚本生成成功只算「配置已生成」。验收还要用户真机导入无报错，至少一个节点
+握手成功，并记录出口 IP/地区与速度。没有这些证据就写「真机未验」。
+日常需求已满足时到此交付，不强推下面的进阶路线。
+
+## 阶段 2（进阶）：第 1 层入口（Cloudflare edgetunnel）
 
 细则见 `routes/edgetunnel/README.md`，顺序如下：
 
@@ -95,7 +140,7 @@ ADMIN 决定谁能改订阅配置）。
 入口晚高峰个位数 Mbps → 池子老化，按路线 README 重测换池，
 这不是配置错误（实测发生过整池退役）。
 
-## 阶段 2：第 2 层固定出口（可选，v0.3 工单补全）
+## 阶段 3（进阶）：第 2 层固定出口（可选，v0.3 工单补全）
 
 目标含 AI 固定出口且用户愿意绑卡时才做。路线二选一：
 Oracle Always Free（ARM 2 OCPU/12GB 为现行额度，不许按旧教程开 4/24；
@@ -111,7 +156,7 @@ IPv6-only + Standard 网络层；预算告警设 $0）。
 验收：出口 IP 固定且与预期地区一致；Google 204 通；
 AI 服务登录不跳地区（用户本人登录验证，你不碰他的账号）。
 
-## 阶段 3：生成 YAML 并验收
+## 阶段 4（进阶）：生成 YAML 并验收
 
 ```bash
 python3 client/generate_yaml.py my.spec.local.json -o config.local.yaml --manifest manifest.local.json
@@ -129,7 +174,7 @@ python3 verify/check.py my.spec.local.json config.local.yaml manifest.local.json
 
 改参数改 spec 再重新生成，不许手工改 YAML——`check.py` 会查漂移。
 
-## 阶段 4：交付与交接
+## 阶段 5：交付与交接
 
 交付给用户：
 - `config.local.yaml`（提醒：等于密码，不外发）；

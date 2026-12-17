@@ -10,3 +10,9 @@ manifest.json
 __pycache__/
 *.pyc
 .DS_Store
+*.local.txt
+config.json
+warp-local/
+usque
+usque.exe
+usque_*.zip

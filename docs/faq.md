@@ -31,3 +31,12 @@ Workers 跑代理有违反 Cloudflare 条款被封的可能，所以要求单独
 **生成的 YAML 能分享给朋友吗？**
 不能。里面有你的 UUID/密码，分享等于把节点和账号风险一起送出去。
 朋友应该照工单建自己的——这正是本项目存在的意义。
+
+## Agent 报 `Could not resolve host: github.com`，是 GitHub 挂了吗？
+
+通常不是。手机聊天产品的浏览工具能看网页，代码沙箱却可能完全没有外网 DNS，
+所以它既下载不了 usque，也访问不了 Cloudflare 注册 API。先跑
+`python3 client/preflight.py`：判定为 `OFFLINE_SANDBOX` 时不要换镜像或反复重试，
+把仓库下载到自己的电脑，运行 `run-warp-local.ps1`（Windows）或
+`run-warp-local.sh`（macOS/Linux）。生成的 `config.json` 和配置含密钥，
+不要再发回聊天。

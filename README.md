@@ -72,8 +72,15 @@ isolates it in a separate account). Details are in the route docs.
 > 照仓库里的 `AGENTS.md` 执行。遇到标【本人操作】的步骤停下来叫我，
 > 每完成一阶段按工单里的验收清单逐项报告，不许跳步。
 
-**没有 Agent 的人**：照 `routes/edgetunnel/README.md` 手工走第 1 层，
-再用下面的生成器导出 YAML。
+**Agent 先要过环境门禁**：工单第一步运行 `client/preflight.py`。有些手机聊天产品
+能搜索网页，但代码沙箱没有外网，下载 GitHub 时会报 `Could not resolve host`。
+这时 Agent 会明确判定为无外网沙箱，并交接到下面的本地脚本，不会换镜像反复重试。
+
+**没有联网 Agent、但有电脑的人**：下载仓库 ZIP 并解压。Windows 运行
+`powershell -ExecutionPolicy Bypass -File .\run-warp-local.ps1`，macOS/Linux
+运行 `./run-warp-local.sh`。脚本需要 Python 3，会校验官方 usque 包、询问
+Cloudflare 条款同意、只注册一次，再在 `warp-local/` 生成配置。小火箭和
+v2rayN 的格式参数见 `routes/warp-masque/README.md`。
 
 ## 三层路线
 
@@ -83,7 +90,7 @@ isolates it in a separate account). Details are in the route docs.
 | 2 | Oracle / GCP Always Free 固定出口（sing-box） | 0，需绑卡验证 | AI/Google 登录不跳 IP |
 | 3 | NeoHeberg / GetIP 等机会型免费 | 0，要抢/手动续 | 备用出口，有则加 |
 
-v0.1 包含：第 1 层完整工单 + YAML 生成器 + 验收脚本。
+当前包含：环境门禁 + 极简 WARP 本地安装脚本 + 进阶第 1 层工单 + 多客户端生成器 + 验收脚本。
 第 2 层工单在 v0.3 加入（生成器已支持固定出口与链式分组）。
 
 为什么要分层：第 1 层出口是共享池，地区会漂移，
