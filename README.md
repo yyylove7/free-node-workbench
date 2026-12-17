@@ -16,8 +16,8 @@ config. Zero cost throughout.
 所以 WARP 降为备用，要 AI 直接选 A 或 B；国家由你多选
 （US/JP/SG/HK/TW/KR/CA/DE/AU/NL/GB），没选的不进配置。
 
-- **A 零绑卡公开落地池**：公开免费节点按国家分片，proxy-providers
-  健康检查 + 优选/WARP/直连可切入口链式。能选国家、今天就能用，
+- **A 零绑卡公开落地池**：公开免费节点按国家分片，生成时精选内嵌
+  （整份默认总共 26 个节点，手机不拉约 850 个的整池）+ 优选/WARP/直连可切入口链式。能选国家、今天就能用，
   但第三方节点不可信，只适合连通性与普通浏览，确认风险才启用。
 - **B 自有固定出口**：Oracle/GCP Always Free + sing-box 一键脚本，
   edgetunnel 优选 443 链式。AI 长期推荐，要绑卡验证、护栏内 $0。
@@ -27,13 +27,13 @@ A real-device sample on 2026-12-18 showed WARP at 500ms+ with a China
 exit: X worked, AI did not. WARP is now the backup tier. Pick A (public
 free nodes by country, untrusted third parties, opt-in only) or B (your
 own Oracle/GCP fixed exit, recommended for AI) instead. You choose the
-countries; unchosen ones never enter the config.
+countries; unchosen ones never enter the config. The whole config holds 26 proxies by default: public nodes are selected at generation time, so the phone never pulls a ~850-node pool.
 
 ## 原有路线细节 · Two routes
 
 - **极简路线（默认，约 5 分钟）**：零注册流程。Agent 一键注册
-  Cloudflare WARP（MASQUE 协议），密钥本地生成，展开成 28 个接入点
-  （本地有 IPv6 则 56 个）生成配置。不用邮箱、域名、Cloudflare 账号。
+  Cloudflare WARP（MASQUE 协议），密钥本地生成；接入点候选 28 个，
+  生成时按总数上限精简（默认整份 26 个）。不用邮箱、域名、Cloudflare 账号。
 - **进阶路线（需要固定出口时）**：免费域名（DNSHE，Agent 代办申请并
   自动托管到 Cloudflare）+ edgetunnel 入口池（按运营商优选）+
   Oracle/GCP 免费机固定出口链式。凭据一邮箱一保险箱，密码只存

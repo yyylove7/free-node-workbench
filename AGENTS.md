@@ -83,9 +83,18 @@ GitHub 故障，不要改 DNS、换镜像或反复重试。
 **国家必须让用户多选，不替他默认全开。** 用多选问题问，选项只列实际
 有源的地区：US / JP / SG / HK / TW / KR / CA / DE / AU / NL / GB。
 给推荐组合帮他选，但决定是他的：AI 为主选 US+SG；流媒体再加 JP/HK；
-只要近、快就 SG/HK。提醒一次选 1-2 个就够（单国池几百个节点，
-健康检查吃电），想多选也不拦。空选是合法答案，等于 WARP-only。
-选择原样写进生成命令 `--countries US,SG`，没选的国家不许出现在配置里。
+只要近、快就 SG/HK。空选是合法答案，等于 WARP-only（同样受总数上限）。
+选择原样写进命令 `--countries US,SG`，没选的国家不许出现在配置里。
+
+**问国家时同屏说清节点预算，不许生成完才报。** 整份配置默认总共
+26 个代理节点（`--max-nodes 26`，入口/自有出口/链式副本/公开落地全算）。
+选了公开池时入口最多占 6 个（只有 WARP 就是 WARP 6；有优选入口是
+优选 4 + WARP 2），自有出口优先保留，剩下的按所选国家均分：
+选 1 国约 20 个、2 国每国约 10 个、4 国每国约 5 个（有自有出口时再少一点）。
+公开池不是手机自己拉约 850 个：生成时由 `refresh_public.py` 精选后
+内嵌，节点失效要重跑刷新脚本重新精选，这句必须当场告诉用户。
+用户选完、生成前，跑 `--plan-only` 拿到确切分配表，复述给他
+（如「WARP 6 + US 10 + SG 10 = 26」），等他确认或改国家/改上限再动手。
 
 逐项确认并记录（缺项就问，不许猜）：
 
@@ -168,9 +177,10 @@ ADMIN 决定谁能改订阅配置）。
 
 ## 阶段 3：出口（A 档公开池 / B 档自有固定出口）
 
-A 档（routes/public-exit/README.md）：不部署服务器。生成时带上用户
-多选的国家和风险确认，Mihomo 以 proxy-providers 拉取公开源并健康检查，
-经 `落地入口` 组（优选/WARP/直连可切）链式拨出。风险警告在交付说明里
+A 档（routes/public-exit/README.md）：不部署服务器。先 `--plan-only`
+复述分配表等用户确认，再由 `refresh_public.py` 拉公开源精选
+（剔 UDP/畸形、去重、本机 TCP 测活排序）后内嵌，整份默认 26 个；
+不许用 proxy-providers 让手机拉整池。经 `落地入口` 组（优选/WARP/直连可切）链式拨出。风险警告在交付说明里
 重复一次：第三方节点不可信，只适合连通性与普通浏览。
 
 B 档（routes/fixed-exit/README.md）：Oracle 与 GCP 二选一，工单含费用
@@ -182,13 +192,15 @@ AI 风控，登录不过换区/换机，不交付成「应该能用」。
 ## 阶段 4：生成 YAML 并验收
 
 ```bash
-python3 client/generate_yaml.py my.spec.local.json --countries US,SG --accept-public-exit-risk -o config.local.yaml --manifest manifest.local.json
-# 国家换成用户实际多选的；没选 A 档就去掉 --countries 和风险确认
+python3 client/refresh_public.py my.spec.local.json --countries US,SG --plan-only   # 先给用户看分配表
+python3 client/refresh_public.py my.spec.local.json --countries US,SG --accept-public-exit-risk -o config.local.yaml --manifest manifest.local.json
+# 国家换成用户实际多选的；没选 A 档就直接跑 generate_yaml.py（同样默认 26 上限）
 python3 verify/check.py my.spec.local.json config.local.yaml manifest.local.json
 ```
 
 验收清单（逐项报 PASS/FAIL/未验）：
-1. `verify/check.py` 全部 PASS（结构、凭证哈希、分组引用、无占位符）；
+1. `verify/check.py` 全部 PASS（结构、凭证哈希、分组引用、无占位符、
+   节点总数≤上限）；交付报告必须报节点构成表（如 WARP 6 + US 10 + SG 10 = 26）；
 2. YAML 导入用户客户端无报错；
 3. 真机握手：AUTO、AI出口、Apple出口 三组各切一次；A 档逐个所选国家
    测 trace `loc` 对上，没选的国家不出现；入口三路（优选/WARP/直连）

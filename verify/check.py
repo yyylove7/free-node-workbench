@@ -9,7 +9,8 @@
 2. 每个节点条目的凭证哈希与源参数一致——链式副本不许抄错凭证；
 3. 分组引用的节点全部存在，AUTO/AI出口/Apple出口/PROXY 四组齐全；
 4. 无占位符残留（CHANGE_ME / YOUR_ / example.com）；
-5. 本机有 mihomo/clash-meta 时自动跑 -t 配置校验，没有则明示未验。
+5. 节点总数不超过上限（默认 26，数真实条目并报构成，无 proxy-providers）；
+6. 本机有 mihomo/clash-meta 时自动跑 -t 配置校验，没有则明示未验。
 真实握手与出口 IP 不在本脚本范围：那一步必须在真机客户端上做，
 见 AGENTS.md 验收清单第 3-5 项，不许拿本脚本全绿冒充连通。
 """
@@ -61,11 +62,14 @@ def main(argv=None) -> int:
     #    防止手工改 YAML 后与参数漂移（改参数请改 spec 再生成）。
     recorded = manifest.get("public_exit") or {}
     if recorded.get("countries"):
-        spec["public_exit"] = {"enabled": True, "consent": True,
+        old = spec.get("public_exit") or {}
+        spec["public_exit"] = {**old, "enabled": True, "consent": True,
                                "countries": recorded["countries"],
                                "ingress": recorded.get("ingress") or "edge"}
     elif "public_exit" in manifest:
         spec.pop("public_exit", None)
+    if (manifest.get("node_budget") or {}).get("max_nodes"):
+        spec["max_nodes"] = manifest["node_budget"]["max_nodes"]
     expected_text, _ = generate(spec)
     same = hashlib.sha256(yaml_text.encode()).hexdigest() == \
         hashlib.sha256(expected_text.encode()).hexdigest()
@@ -95,7 +99,17 @@ def main(argv=None) -> int:
               all(p["dialer-proxy"] in groups for p in chained),
               f"链式节点 {len(chained)} 个")
 
-    # 5. mihomo -t（有才跑，没有明示）
+    # 5. 节点总数上限：数 proxies 段的真实条目，不信 manifest 自报
+    budget = manifest.get("node_budget") or {}
+    section = yaml_text.split("\nproxies:\n", 1)[-1].split("\nproxy-groups:", 1)[0]
+    actual = sum(1 for line in section.splitlines() if line.startswith("  - name:"))
+    check("节点总数不超过上限",
+          bool(budget) and actual <= budget["max_nodes"] and actual == budget["total"]
+          and "proxy-providers:" not in yaml_text,
+          f"实际 {actual} 个；构成 {budget.get('table', 'manifest 无 node_budget')}"
+          + ("；发现 proxy-providers，手机会拉整池" if "proxy-providers:" in yaml_text else ""))
+
+    # 6. mihomo -t（有才跑，没有明示）
     binary = shutil.which("mihomo") or shutil.which("clash-meta")
     if binary:
         proc = subprocess.run([binary, "-t", "-f", str(yaml_path)],

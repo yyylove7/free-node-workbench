@@ -42,8 +42,9 @@ ol{padding-left:1.3em}.tag{display:inline-block;background:#eadfca;border-radius
 <label style="margin-top:14px">你的目标
 <select id="goal"><option value="daily">只上外网 / 日常（C 档 WARP）</option><option value="ai-public">要 AI 或指定国家，不绑卡（A 档公开池）</option><option value="ai-fixed">AI 长期稳定，愿意绑卡验证（B 档自有出口）</option></select></label>
 <fieldset style="border:1px solid var(--line);border-radius:12px;margin-top:14px"><legend><strong>需要哪些国家/地区？（可多选，一个不选就是 WARP-only）</strong></legend>
-<p><small>推荐：AI 为主选 US+SG，流媒体再加 JP/HK。一次 1–2 个就够，单国池几百个节点，健康检查吃电。没选的不会进配置。</small></p>
+<p><small>推荐：AI 为主选 US+SG，流媒体再加 JP/HK。整份配置默认总共 26 个节点，入口最多 6 个，剩余按所选国家均分；公开池生成时精选内嵌，手机不拉约 850 个的整池，失效重跑刷新脚本。没选的不会进配置。</small></p>
 <div id="countries"></div>
+<p id="budget" aria-live="polite"></p>
 <label style="font-weight:400;margin-top:10px"><input type="checkbox" id="consent"> 我知道公开免费节点由陌生第三方运营、不可信，只拿它做连通性和普通浏览</label>
 </fieldset>
 <div id="result" class="card ok" aria-live="polite"></div>
@@ -100,19 +101,26 @@ function render(){
  box.innerHTML=`<strong>${intro}</strong><ol><li>下载仓库 ZIP 并解压；电脑需要 Python 3。</li><li>在解压后的仓库目录打开终端，运行：</li></ol><pre>${cmd}</pre><p>脚本会先验网络、校验官方 usque、询问 Cloudflare 条款同意、只注册一次，并在 <code>warp-local/</code> 生成配置。导入后至少测一个节点的握手、出口 IP/地区和速度。</p>`;
  appendTier(box);
 }
+function budgetText(cs){
+ if(!cs.length) return '分配预览：WARP-only，接入点精简到整份 26 个以内。';
+ let left=26-6; const q={}; cs.forEach(c=>q[c]=0);
+ while(left>0){for(const c of cs){if(!left)break;q[c]++;left--}}
+ return '分配预览：WARP 6 + '+cs.map(c=>c+' '+q[c]).join(' + ')+' = 26（有优选入口时入口是优选 4 + WARP 2；有自有出口时公开名额相应减少，确切表以 --plan-only 为准，生成前 Agent 会复述等你确认）';
+}
 function appendTier(box){
  const goal=$('goal').value, cs=chosen(), ok=$('consent').checked;
+ $('budget').innerHTML='<strong>'+budgetText(cs)+'</strong>';
  let extra='';
  if(goal==='ai-public'){
   if(!cs.length) extra='<p><strong>A 档还没选国家。</strong>上面勾 1–2 个，或改成日常目标只用 WARP。</p>';
   else if(!ok) extra='<p><strong>还差风险确认。</strong>公开节点不可信，勾上确认框才会生成带公开池的命令。</p>';
-  else extra=`<p>生成配置时带上你选的国家（${cs.join(', ')}），没选的不出现：</p><pre>python3 client/generate_yaml.py my.spec.local.json --countries ${cs.join(',')} --accept-public-exit-risk -o config.local.yaml --manifest manifest.local.json</pre><p>入口在「落地入口」组里可切优选/WARP/直连，验收三路对照；逐个国家测 trace 的 loc。</p>`;
+  else extra=`<p>生成配置时带上你选的国家（${cs.join(', ')}），没选的不出现：</p><pre>python3 client/refresh_public.py my.spec.local.json --countries ${cs.join(',')} --plan-only\n# 确认分配表后：\npython3 client/refresh_public.py my.spec.local.json --countries ${cs.join(',')} --accept-public-exit-risk -o config.local.yaml --manifest manifest.local.json</pre><p>入口在「落地入口」组里可切优选/WARP/直连，验收三路对照；逐个国家测 trace 的 loc。</p>`;
  } else if(goal==='ai-fixed'){
-  extra='<p><strong>B 档照仓库 routes/fixed-exit/README.md 走</strong>：Oracle/GCP 二选一，护栏先行，服务端跑 setup-singbox.sh。验收以 trace loc + AI 实际登录为准。</p>'+(cs.length&&ok?`<pre>python3 client/generate_yaml.py my.spec.local.json --countries ${cs.join(',')} --accept-public-exit-risk -o config.local.yaml --manifest manifest.local.json</pre><p>自有出口永远排在公开池前面。</p>`:'');
+  extra='<p><strong>B 档照仓库 routes/fixed-exit/README.md 走</strong>：Oracle/GCP 二选一，护栏先行，服务端跑 setup-singbox.sh。验收以 trace loc + AI 实际登录为准。</p>'+(cs.length&&ok?`<pre>python3 client/refresh_public.py my.spec.local.json --countries ${cs.join(',')} --plan-only\n# 确认分配表后：\npython3 client/refresh_public.py my.spec.local.json --countries ${cs.join(',')} --accept-public-exit-risk -o config.local.yaml --manifest manifest.local.json</pre><p>自有出口永远排在公开池前面。</p>`:'');
  }
  box.innerHTML+=extra;
  const base=$('prompt').dataset.base||($('prompt').dataset.base=$('prompt').textContent);
- $('prompt').textContent=base+`\n\n我的目标：${$('goal').selectedOptions[0].textContent}。我多选的国家：${cs.length?cs.join(', '):'空选（WARP-only）'}。${cs.length?(ok?'公开节点风险我已确认。':'公开节点风险我还没确认，先讲清再等我确认。'):''}没选的国家不要放进配置，最后按统一报告格式输出。`;
+ $('prompt').textContent=base+`\n\n我的目标：${$('goal').selectedOptions[0].textContent}。我多选的国家：${cs.length?cs.join(', '):'空选（WARP-only）'}。${cs.length?(ok?'公开节点风险我已确认。':'公开节点风险我还没确认，先讲清再等我确认。'):''}没选的国家不要放进配置。整份默认 26 个，生成前先复述确切分配表等我确认，交付报告要报节点构成。最后按统一报告格式输出。`;
 }
 async function copy(text,btn){await navigator.clipboard.writeText(text);const old=btn.textContent;btn.textContent='已复制';setTimeout(()=>btn.textContent=old,1400)}
 document.querySelectorAll('select,input').forEach(x=>x.addEventListener('change',render));

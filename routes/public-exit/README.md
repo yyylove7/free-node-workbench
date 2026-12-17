@@ -9,8 +9,10 @@
 ## 原理（原创实现）
 
 WARP 本身选不了国家——接入点换来换去，Cloudflare 给什么出口就是什么。
-选国家靠的是第二层：公开免费节点按出口国家分片，Mihomo 用
-`proxy-providers` 定期拉取并健康检查，选中的国家组经你的入口链式拨出。
+选国家靠的是第二层：公开免费节点按出口国家分片，生成时由
+`refresh_public.py` 精选后内嵌，选中的国家组经你的入口链式拨出。
+不用 `proxy-providers`：它没有可靠的数量上限，手机会把单国约 850 个
+全拉下来陪跑健康检查。
 入口做成可手切的 `落地入口` 组：edgetunnel 优选（默认排前）、WARP、直连。
 WARP 在有些网络上 500ms+（2026-12-18 真机样本），链上落地只会更慢，
 所以入口不写死，验收时三路对照测活，哪路快用哪路。
@@ -28,20 +30,27 @@ US/JP/SG/HK/TW/KR/CA/DE/AU/NL/GB 十一个 URL 都可达、都是含顶层
 
 ## 怎么生成
 
-阶段 0 先让用户多选国家（工单里有推荐组合，不替用户全开），
-然后把选择写进生成命令：
+阶段 0 先让用户多选国家，同屏说清预算：整份默认总共 26 个节点，
+入口最多 6 个，自有出口优先，剩余按国家均分（1 国约 20、2 国每国约 10、
+4 国每国约 5）。选完先看确切分配表，用户确认后再刷新生成：
 
 ```bash
-python3 client/generate_yaml.py my.spec.local.json \
+python3 client/refresh_public.py my.spec.local.json --countries US,SG --plan-only
+# 把分配表（如 WARP 6 + US 10 + SG 10 = 26）给用户确认，可改国家或 --max-nodes
+python3 client/refresh_public.py my.spec.local.json \
   --countries US,SG --accept-public-exit-risk \
   -o config.local.yaml --manifest manifest.local.json
 ```
 
-- 只生成所选国家的 provider 和 `公开-<代码>` 组，没选的不出现；
+刷新脚本剔除 UDP 类与畸形节点、按 server:port:type 去重、在本机
+（Agent 网络，不等于真机）做 TCP 测活和延迟排序，同服务器只留一个。
+节点失效时重跑第二条命令重新精选。
+
+- 只内嵌所选国家的精选节点和 `公开-<代码>` 组，没选的不出现；
 - `--countries ""` 是明确空选，回到 WARP/自有节点；
 - 代码不在有源名单里直接报错；没带风险确认也报错；
-- 建议一次 1–2 个国家。US 池几百个节点，健康检查吃电吃流量，
-  生成器已开 lazy、900 秒间隔，但别贪多；
+- 总数默认 26，`--max-nodes` 可改；某国源不够时名额让给别国，
+  实在凑不满就少于 26 并在报告里说明，不塞死节点凑数；
 - UDP 类协议（Hysteria2/TUIC 等）经 TCP 入口链式不可靠，池里先剔除；
 - 有 B 档自有出口时，`AI出口` 组永远把自有出口排在公开池前面。
 
@@ -52,7 +61,7 @@ python3 client/generate_yaml.py my.spec.local.json \
 2. 入口三路（优选/WARP/直连）各测一次握手和速度，留最快的一路，
    其余记录为备用。直连通不通很看网络，通了也别忘了它暴露本机 IP
    给节点运营者。
-3. 延迟和速度门槛见 AGENTS.md。整组全红先查 provider 拉取
-   （GitHub 在当前网络可达吗、客户端日志报什么），再怀疑节点。
+3. 延迟和速度门槛见 AGENTS.md。整组全红多半是精选节点已失效，
+   重跑 `refresh_public.py` 重新精选，再怀疑入口。
 4. 交付说明必须重复风险警告，并写清：这档适合什么、不适合什么、
    想长期用 AI 就升级 B 档。

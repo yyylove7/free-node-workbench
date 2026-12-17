@@ -103,44 +103,137 @@ class TestMasque(unittest.TestCase):
         spec = warp_masque.build_spec(cfg)
         self.assertEqual(len(spec["nodes"]), 28)
         yaml_text, _ = generate(spec)
-        self.assertEqual(yaml_text.count("type: masque"), 28)
+        self.assertEqual(yaml_text.count("type: masque"), 26)  # 空选也受总数上限
         self.assertIn("AAAABBBB==", yaml_text)
 
 
+def _fake_public(n, base):
+    return [{"type": "vless", "server": f"203.0.113.{base+i}", "port": 443,
+             "uuid": "3f6b8f2e-9c4a-4d1b-8e5f-1a2b3c4d5e6f", "network": "tcp",
+             "tls": True, "servername": "node.mydomain.org"} for i in range(n)]
+
+
+def _warp_spec():
+    sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "client"))
+    import warp_masque
+    return warp_masque.build_spec({"private_key": "FAKE==",
+        "endpoint_pub_key": "AAAA", "ipv4": "172.16.0.2"})
+
+
 class TestPublicExitCountries(unittest.TestCase):
-    def _gen(self, countries, consent=True):
+    def _gen(self, countries, consent=True, per_country=50, spec=None):
         from generate_yaml import apply_countries
-        spec = apply_countries(copy.deepcopy(SPEC), countries, consent)
+        spec = apply_countries(spec or _warp_spec(), countries, consent)
+        if (spec.get("public_exit") or {}).get("countries"):
+            spec["public_exit"]["nodes"] = {
+                c: _fake_public(per_country, 10 + 60 * i)
+                for i, c in enumerate(spec["public_exit"]["countries"])}
         return generate(spec)
 
-    def test_multi_select_only_chosen_countries(self):
+    def test_us_sg_total_exactly_26_embedded(self):
         import yaml
         text, manifest = self._gen("US,SG")
         doc = yaml.safe_load(text)
-        self.assertEqual(sorted(doc["proxy-providers"]), ["public-sg", "public-us"])
+        self.assertEqual(len(doc["proxies"]), 26)
+        self.assertNotIn("proxy-providers", doc)
+        self.assertEqual(manifest["node_budget"]["composition"],
+                         {"edge": 0, "warp": 6, "exit": 0, "public": {"US": 10, "SG": 10}})
+        self.assertIn("WARP 6 + US 10 + SG 10 = 26", manifest["node_budget"]["table"])
         groups = {g["name"]: g for g in doc["proxy-groups"]}
-        self.assertIn("公开-US", groups); self.assertIn("公开-SG", groups)
-        for absent in ("公开-JP", "公开-HK", "公开-TW", "公开-KR"):
+        self.assertEqual(len(groups["公开-US"]["proxies"]), 10)
+        for absent in ("公开-JP", "公开-HK"):
             self.assertNotIn(absent, groups)
-        self.assertEqual(groups["落地入口"]["proxies"][0], "入口-优选")
-        self.assertIn("DIRECT", groups["落地入口"]["proxies"])
-        self.assertEqual(doc["proxy-providers"]["public-us"]["override"]["dialer-proxy"], "落地入口")
-        self.assertEqual(manifest["public_exit"]["countries"], ["US", "SG"])
+        public = [p for p in doc["proxies"] if p["name"].startswith(("US-", "SG-"))]
+        self.assertTrue(all(p["dialer-proxy"] == "落地入口" for p in public))
 
-    def test_single_select(self):
-        text, _ = self._gen("jp")
-        self.assertIn("public-jp:", text); self.assertNotIn("public-us:", text)
+    def test_four_countries_still_26_and_own_exit_kept(self):
+        spec = copy.deepcopy(SPEC)  # 2 优选入口 + 1 自有出口(链式)
+        text, manifest = self._gen("US,SG,JP,HK", spec=spec)
+        b = manifest["node_budget"]
+        self.assertLessEqual(b["total"], 26)
+        self.assertEqual(b["total"], 26)
+        self.assertEqual(b["composition"]["exit"], 1)
+        self.assertEqual(b["composition"]["public"], {"US": 6, "SG": 6, "JP": 6, "HK": 5})
 
-    def test_empty_select_is_warp_only(self):
-        spec = copy.deepcopy(SPEC)
-        spec["public_exit"] = {"enabled": True, "consent": True, "countries": ["US"]}
+    def test_short_source_redistributes_and_stays_under(self):
         from generate_yaml import apply_countries
-        text, manifest = generate(apply_countries(spec, "", False))
-        self.assertNotIn("proxy-providers:", text)
-        self.assertEqual(manifest["public_exit"]["countries"], [])
+        spec = apply_countries(_warp_spec(), "US,TW", True)
+        spec["public_exit"]["nodes"] = {"US": _fake_public(50, 10), "TW": _fake_public(3, 100)}
+        _, manifest = generate(spec)
+        self.assertEqual(manifest["node_budget"]["composition"]["public"], {"US": 17, "TW": 3})
+        self.assertEqual(manifest["node_budget"]["total"], 26)
+
+    def test_empty_select_capped_and_custom_max(self):
+        _, manifest = self._gen("")
+        self.assertEqual(manifest["node_budget"]["total"], 26)
+        spec = _warp_spec(); spec["max_nodes"] = 10
+        _, manifest = generate(spec)
+        self.assertEqual(manifest["node_budget"]["total"], 10)
+
+    def test_invalid_max_and_missing_selection_rejected(self):
+        for bad in (0, 3, 201, "26", True):
+            spec = _warp_spec(); spec["max_nodes"] = bad
+            with self.assertRaises(SpecError):
+                generate(spec)
+        from generate_yaml import apply_countries
+        with self.assertRaises(SpecError):  # 没精选就生成，必须指去 refresh_public
+            generate(apply_countries(_warp_spec(), "US", True))
 
     def test_invalid_country_and_missing_consent_rejected(self):
         with self.assertRaises(SpecError):
             self._gen("US,XX")
         with self.assertRaises(SpecError):
             self._gen("US", consent=False)
+
+    def test_refresh_parse_clean_fictional(self):
+        sys.path.insert(0, str(ROOT / "client"))
+        import refresh_public as r
+        sample = """proxies:
+    - cipher: aes-256-gcm
+      name: fake-ss
+      password: fake-pw
+      port: 19999
+      server: 203.0.113.5
+      type: ss
+      udp: true
+    - name: fake-dup
+      cipher: aes-256-gcm
+      password: fake-pw
+      port: 19999
+      server: 203.0.113.5
+      type: ss
+    - name: fake-udp
+      password: fake-pw
+      port: 443
+      server: 203.0.113.6
+      type: hysteria2
+    - name: fake-ws-no-opts
+      network: ws
+      port: 443
+      server: 203.0.113.7
+      type: vless
+      uuid: 3f6b8f2e-9c4a-4d1b-8e5f-1a2b3c4d5e6f
+    - flow: xtls-rprx-vision
+      name: fake-reality
+      network: raw
+      port: 443
+      reality-opts:
+        public-key: FAKEKEY
+        short-id: ab12
+      server: 203.0.113.8
+      servername: node.mydomain.org
+      tls: true
+      type: vless
+      uuid: 3f6b8f2e-9c4a-4d1b-8e5f-1a2b3c4d5e6f
+proxy-groups:
+    - name: ignored
+      type: select
+"""
+        raw = r.parse_clash_proxies(sample)
+        self.assertEqual(len(raw), 5)
+        clean, stats = r.clean_nodes(raw)
+        self.assertEqual(stats, {"raw": 5, "udp_or_unknown": 1, "malformed": 1,
+                                 "duplicate": 1, "clean": 2})
+        reality = next(n for n in clean if n["type"] == "vless")
+        self.assertEqual(reality["reality-opts"]["short-id"], "ab12")
+        self.assertEqual(reality["network"], "tcp")
