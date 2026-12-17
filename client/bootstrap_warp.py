@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import argparse
 import hashlib
+import http.client
 import json
 import os
 import platform
@@ -65,62 +66,65 @@ def fetch_json(url: str) -> dict:
 
 def _download_once(url: str, headers: dict, temporary: Path,
                    expected_size: int | None = None) -> tuple[str, int, str, bytes]:
-    """Download in HTTP ranges.
+    """Download by resumable HTTP ranges.
 
-    Some agent sandboxes truncate multi-megabyte response bodies near the end.
-    Small ranges avoid that failure without weakening verification: every
-    chunk must have the exact requested length, then the whole package must
-    still pass SHA-256 before anything runs.
+    Some agent proxies cut the tail off every HTTPS body, even a 512KB range.
+    IncompleteRead still carries the bytes that arrived, so keep them and
+    request the next range from the exact offset already written. The whole
+    package must pass SHA-256 before anything runs.
     """
-    chunk_size = 512 * 1024
+    window = 512 * 1024
     hasher = hashlib.sha256(); total = 0; head = b""; content_type = ""
     known_size = expected_size
+    stalled = 0
     with temporary.open("wb") as output:
         while known_size is None or total < known_size:
-            end = total + chunk_size - 1
+            if stalled >= 5:
+                raise OSError(f"下载在 {total} 字节处连续五次没有进展")
+            end = total + window - 1
             if known_size:
                 end = min(end, known_size - 1)
-            last_error = None
-            for _attempt in range(3):
-                request = urllib.request.Request(
-                    url, headers={**headers, "Range": f"bytes={total}-{end}"})
-                try:
-                    with urllib.request.urlopen(request, timeout=60) as response:
-                        content_type = response.headers.get_content_type()
-                        status = getattr(response, "status", 200)
-                        content_range = response.headers.get("Content-Range", "")
-                        data = response.read()
-                    if status == 200 and total == 0:
-                        # Server ignored Range. Accept only a complete body;
-                        # whole-package hash below remains mandatory.
-                        known_size = len(data)
-                    elif status != 206:
+            request = urllib.request.Request(
+                url, headers={**headers, "Range": f"bytes={total}-{end}"})
+            try:
+                with urllib.request.urlopen(request, timeout=60) as response:
+                    content_type = response.headers.get_content_type()
+                    status = getattr(response, "status", 200)
+                    content_range = response.headers.get("Content-Range", "")
+                    if status not in (200, 206):
                         raise OSError(f"Range 请求返回 HTTP {status}")
-                    else:
-                        if "/" in content_range:
-                            tail = content_range.rsplit("/", 1)[1]
-                            if tail.isdigit():
-                                known_size = int(tail)
-                        expected_chunk = end - total + 1
-                        if known_size:
-                            expected_chunk = min(expected_chunk, known_size - total)
-                        if len(data) != expected_chunk:
-                            raise OSError(
-                                f"分片 {total}-{end} 截断：{len(data)}/{expected_chunk} 字节")
-                    break
-                except OSError as exc:
-                    last_error = exc
-            else:
-                raise OSError(f"分片 {total}-{end} 三次都失败：{last_error}")
+                    if status == 200 and total:
+                        raise OSError("服务器中途忽略了 Range，无法安全续传")
+                    if "/" in content_range:
+                        tail = content_range.rsplit("/", 1)[1]
+                        if tail.isdigit():
+                            known_size = int(tail)
+                    try:
+                        data = response.read()
+                    except http.client.IncompleteRead as exc:
+                        data = exc.partial or b""
+                    if status == 200 and known_size is None and len(data) < window:
+                        known_size = len(data)
+            except (OSError, http.client.HTTPException) as exc:
+                if total == 0 and stalled == 0 and isinstance(exc, urllib.error.HTTPError):
+                    raise
+                stalled += 1
+                continue
+            if known_size:
+                data = data[:known_size - total]
             if not data:
-                break
+                stalled += 1
+                continue
+            stalled = 0
             if len(head) < 4:
                 head = (head + data)[:4]
             output.write(data); hasher.update(data); total += len(data)
             if known_size is None:
-                break
+                # No size from API or Content-Range: keep ranging until a
+                # short/empty response proves EOF; hash decides validity.
+                if len(data) < window:
+                    known_size = total
     return hasher.hexdigest(), total, content_type, head
-
 
 def download_verified(asset: dict, destination: Path) -> None:
     digest = str(asset.get("digest") or "")
