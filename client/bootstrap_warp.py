@@ -63,18 +63,62 @@ def fetch_json(url: str) -> dict:
         return json.load(response)
 
 
-def _download_once(url: str, headers: dict, temporary: Path) -> tuple[str, int, str, bytes]:
-    request = urllib.request.Request(url, headers=headers)
-    hasher = hashlib.sha256(); total = 0; head = b""
-    with urllib.request.urlopen(request, timeout=60) as response, temporary.open("wb") as output:
-        content_type = response.headers.get_content_type()
-        while True:
-            chunk = response.read(1024 * 256)
-            if not chunk:
+def _download_once(url: str, headers: dict, temporary: Path,
+                   expected_size: int | None = None) -> tuple[str, int, str, bytes]:
+    """Download in HTTP ranges.
+
+    Some agent sandboxes truncate multi-megabyte response bodies near the end.
+    Small ranges avoid that failure without weakening verification: every
+    chunk must have the exact requested length, then the whole package must
+    still pass SHA-256 before anything runs.
+    """
+    chunk_size = 512 * 1024
+    hasher = hashlib.sha256(); total = 0; head = b""; content_type = ""
+    known_size = expected_size
+    with temporary.open("wb") as output:
+        while known_size is None or total < known_size:
+            end = total + chunk_size - 1
+            if known_size:
+                end = min(end, known_size - 1)
+            last_error = None
+            for _attempt in range(3):
+                request = urllib.request.Request(
+                    url, headers={**headers, "Range": f"bytes={total}-{end}"})
+                try:
+                    with urllib.request.urlopen(request, timeout=60) as response:
+                        content_type = response.headers.get_content_type()
+                        status = getattr(response, "status", 200)
+                        content_range = response.headers.get("Content-Range", "")
+                        data = response.read()
+                    if status == 200 and total == 0:
+                        # Server ignored Range. Accept only a complete body;
+                        # whole-package hash below remains mandatory.
+                        known_size = len(data)
+                    elif status != 206:
+                        raise OSError(f"Range 请求返回 HTTP {status}")
+                    else:
+                        if "/" in content_range:
+                            tail = content_range.rsplit("/", 1)[1]
+                            if tail.isdigit():
+                                known_size = int(tail)
+                        expected_chunk = end - total + 1
+                        if known_size:
+                            expected_chunk = min(expected_chunk, known_size - total)
+                        if len(data) != expected_chunk:
+                            raise OSError(
+                                f"分片 {total}-{end} 截断：{len(data)}/{expected_chunk} 字节")
+                    break
+                except OSError as exc:
+                    last_error = exc
+            else:
+                raise OSError(f"分片 {total}-{end} 三次都失败：{last_error}")
+            if not data:
                 break
             if len(head) < 4:
-                head = (head + chunk)[:4]
-            output.write(chunk); hasher.update(chunk); total += len(chunk)
+                head = (head + data)[:4]
+            output.write(data); hasher.update(data); total += len(data)
+            if known_size is None:
+                break
     return hasher.hexdigest(), total, content_type, head
 
 
@@ -85,8 +129,8 @@ def download_verified(asset: dict, destination: Path) -> None:
     expected = digest.split(":", 1)[1].lower()
     expected_size = asset.get("size")
     temporary = destination.with_suffix(destination.suffix + ".part")
-    # 下载可干净重试一次；注册绝不重试。某些 Agent 代理会截断或改写
-    # browser_download_url 的响应，第二路走 GitHub API 的 asset 端点。
+    # 下载可干净重试；注册绝不重试。某些 Agent 代理会截断大响应，
+    # 所以默认就用 512KB Range 分片，再做整包 SHA-256。
     attempts = [
         (asset["browser_download_url"], {"User-Agent": "free-node-workbench", "Accept-Encoding": "identity"}),
     ]
@@ -99,9 +143,11 @@ def download_verified(asset: dict, destination: Path) -> None:
     for index, (url, headers) in enumerate(attempts, 1):
         temporary.unlink(missing_ok=True)
         try:
-            actual, total, content_type, head = _download_once(url, headers, temporary)
+            actual, total, content_type, head = _download_once(
+                url, headers, temporary, expected_size)
         except OSError as exc:
-            failures.append(f"第{index}路网络错误 {exc}")
+            failures.append(f"第{index}路 {exc}")
+            temporary.unlink(missing_ok=True)
             continue
         if actual == expected and (not expected_size or total == expected_size) and head[:2] == b"PK":
             temporary.replace(destination)
@@ -112,7 +158,7 @@ def download_verified(asset: dict, destination: Path) -> None:
         )
         temporary.unlink(missing_ok=True)
     raise RuntimeError(
-        f"usque 发布包两路下载都未通过校验，期望 sha256={expected}。"
+        f"usque 发布包两路分片下载都未通过校验，期望 sha256={expected}。"
         + "；".join(failures)
         + "。已删除下载文件，没有运行二进制，也没有注册。"
     )

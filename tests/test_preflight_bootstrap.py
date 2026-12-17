@@ -56,8 +56,9 @@ class BootstrapTests(unittest.TestCase):
         class Response:
             def __enter__(self): return self
             def __exit__(self, *args): pass
-            def read(self, _): return b""
-            headers = type('H', (), {'get_content_type': lambda self: 'application/zip'})()
+            def read(self, _=None): return b""
+            status = 200
+            headers = type('H', (), {'get_content_type': lambda self: 'application/zip', 'get': lambda self,k,d=None:d})()
         with tempfile.TemporaryDirectory() as tmp:
             dest = Path(tmp) / "usque.zip"
             asset = {"browser_download_url": "https://example.invalid/usque.zip", "digest": "sha256:" + "0" * 64}
