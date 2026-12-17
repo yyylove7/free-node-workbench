@@ -1,0 +1,98 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>全免费自建节点工作台 v0.2</title>
+<meta name="description" content="先判断 AI 执行环境，再把用户准确交接到本地脚本或联网 Agent。密钥只留在用户设备。">
+<style>
+:root{--paper:#F9F5EE;--soot:#13110F;--ochre:#A65313;--mal:#1A7F63;--red:#BA3B2C;--blue:#25769B;--line:#ddd2c2;--card:#fffaf2}
+*{box-sizing:border-box}body{margin:0;background:var(--paper);color:var(--soot);font:16px/1.65 system-ui,-apple-system,"PingFang SC","Microsoft YaHei",sans-serif}
+main{max-width:880px;margin:auto;padding:28px 18px 56px}h1{font-size:clamp(28px,6vw,44px);line-height:1.15;margin:8px 0}h2{margin-top:34px}.eyebrow{color:var(--ochre);font-weight:700;letter-spacing:.08em}
+.card{background:var(--card);border:1px solid var(--line);border-radius:18px;padding:20px;margin:16px 0;box-shadow:0 8px 28px #5a3b1b12}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(210px,1fr));gap:14px}label{font-weight:700;display:block}select{width:100%;margin-top:6px;padding:12px;border:1px solid var(--line);border-radius:10px;background:white;font-size:16px}
+button,.button{display:inline-block;border:0;border-radius:10px;padding:11px 16px;background:var(--ochre);color:white;font-weight:700;text-decoration:none;cursor:pointer;margin:6px 6px 6px 0}.secondary{background:var(--blue)}
+pre{white-space:pre-wrap;word-break:break-word;background:#201a15;color:#fff4e5;padding:16px;border-radius:12px;overflow:auto}
+.ok{border-left:5px solid var(--mal)}.warn{border-left:5px solid var(--red)}small{color:#665c50}a{color:var(--blue)}
+ol{padding-left:1.3em}.tag{display:inline-block;background:#eadfca;border-radius:999px;padding:2px 10px;margin-right:6px}
+</style>
+</head>
+<body><main>
+<div class="eyebrow">FREE NODE WORKBENCH · v0.2</div>
+<h1>先判环境，再搭节点</h1>
+<p>普通手机 GPT 能看网页，不代表它的代码沙箱能联网。v0.2 不再让它撞到 GitHub 下载失败才停下：它要先判断自己能不能执行，做不到就把你准确交接到自己的电脑。</p>
+<p><span class="tag">0 元</span><span class="tag">密钥不出设备</span><span class="tag">不收集账号密码</span></p>
+
+<section class="card" aria-labelledby="wizard">
+<h2 id="wizard" style="margin-top:0">选一下，生成你的下一步</h2>
+<div class="grid">
+<label>你现在用什么执行？
+<select id="executor">
+<option value="chat">普通手机 GPT / 聊天机器人</option>
+<option value="agent">带联网虚拟机或本地终端的 Agent</option>
+<option value="computer">我直接用自己的电脑</option>
+</select></label>
+<label>电脑系统
+<select id="os"><option value="windows">Windows</option><option value="mac">macOS</option><option value="linux">Linux</option><option value="none">我没有电脑</option></select></label>
+<label>最后导入哪个客户端？
+<select id="client"><option value="clash">ClashMi / Clash Verge / FlClash</option><option value="shadowrocket">小火箭 / Stash</option><option value="xray">v2rayN / v2rayNG</option><option value="surge">Surge / Quantumult X / Karing</option></select></label>
+<label>本地网络有 IPv6 吗？
+<select id="ipv6"><option value="no">不知道 / 没有</option><option value="yes">确定有</option></select></label>
+</div>
+<div id="result" class="card ok" aria-live="polite"></div>
+<button id="copyCommand">复制命令</button>
+<a class="button secondary" href="https://github.com/yyylove7/free-node-workbench/archive/refs/heads/main.zip">下载仓库 ZIP</a>
+<a class="button secondary" href="https://github.com/yyylove7/free-node-workbench">打开 GitHub</a>
+</section>
+
+<section>
+<h2>直接发给普通 GPT 的话</h2>
+<pre id="prompt">请打开 https://yyylove7.github.io/free-node-workbench/ ，并照仓库 AGENTS.md 执行：https://github.com/yyylove7/free-node-workbench
+
+先做阶段 0A 环境门禁。你的代码沙箱如果没有外网，不要尝试下载 usque，不要向 Cloudflare 注册，不要换镜像或反复重试，也不要只让我自己解决网络。请问清我的电脑系统和客户端，然后直接给我对应的本地交接命令、导入方法和验收清单。不要让我把 config.json、YAML、订阅链接或密钥发给你。</pre>
+<button id="copyPrompt">复制这段话</button>
+</section>
+
+<section class="card warn">
+<h2 style="margin-top:0">给 AI 的执行协议</h2>
+<ol>
+<li>第一步运行 <code>python3 client/preflight.py</code>；没有代码执行能力时，先说明这一点。</li>
+<li>判定为 <code>OFFLINE_SANDBOX</code>，或出现 <code>Could not resolve host</code>：这是沙箱无外网，不是 GitHub 故障。立即停止下载和注册，转本地交接。</li>
+<li>只问电脑系统、客户端、是否确定有 IPv6。不要为了极简路线追问域名、邮箱或绑卡。</li>
+<li>给出本页生成的准确命令。用户在自己的电脑运行，脚本校验官方 usque，取得 Cloudflare 条款同意后只注册一次。</li>
+<li>不要索要 <code>config.json</code>、生成的配置、订阅链接或 <code>private_key</code>。验收只看导入是否报错、至少一个节点是否握手、出口 IP/地区和测速。</li>
+<li>没有真机证据就写“真机未验”，不要把脚本生成成功说成节点能用。</li>
+</ol>
+<p><a href="agent.txt">机器可读版 agent.txt</a> · <a href="https://raw.githubusercontent.com/yyylove7/free-node-workbench/main/AGENTS.md">完整 AGENTS.md</a></p>
+</section>
+
+<section>
+<h2>为什么网页不替你注册？</h2>
+<p>因为密钥和令牌不该经过别人的服务器。v0.2 只做判断、交接和命令生成；注册与配置生成都留在你的电脑或你自己的联网 Agent 里。Surge、Quantumult X 和 Karing 不支持 MASQUE，页面会把这条边界直接告诉你，不会生成一份导不进去的假配置。</p>
+<small>免费 WARP 出口国家不可选、可能漂移。需要 AI/Google 固定出口或 Apple 美区时，再看仓库里的进阶路线。</small>
+</section>
+</main>
+<script>
+const $=id=>document.getElementById(id);
+function command(){
+ const os=$('os').value, client=$('client').value, v6=$('ipv6').value==='yes';
+ if(os==='none'||client==='surge') return '';
+ if(os==='windows') return `powershell -ExecutionPolicy Bypass -File .\\run-warp-local.ps1 -Format ${client}${v6?' -IPv6':''}`;
+ return `./run-warp-local.sh --format ${client}${v6?' --ipv6':''}`;
+}
+function render(){
+ const ex=$('executor').value, os=$('os').value, client=$('client').value, cmd=command(), box=$('result');
+ box.className='card '+((os==='none'||client==='surge')?'warn':'ok');
+ if(client==='surge'){box.innerHTML='<strong>这个客户端不能用 MASQUE。</strong><p>别生成假配置。换 ClashMi、小火箭或新版 v2rayN；坚持用 Surge / Quantumult X / Karing，就走仓库说明里的 WireGuard 版 WARP，它是另一套密钥。</p>';return}
+ if(os==='none'&&ex!=='agent'){box.innerHTML='<strong>只有手机和普通 GPT，暂时完不成注册。</strong><p>普通 GPT 的代码沙箱没网，网页也不会替你保管密钥。你需要一台自己的电脑，或换带联网虚拟机的 Agent。</p>';return}
+ if(ex==='agent'){box.innerHTML=`<strong>让联网 Agent 先跑环境门禁。</strong><pre>python3 client/preflight.py</pre><p>只有结果是 READY，才继续：</p><pre>python3 client/bootstrap_warp.py --format ${client}${$('ipv6').value==='yes'?' --ipv6':''}</pre><p>不是 READY 就按工单分支停下，不要反复重试。</p>`;return}
+ const intro=ex==='chat'?'普通 GPT 不该在沙箱里下载或注册。它应该把下面这一步交给你自己的电脑：':'在自己的电脑上完成这一步：';
+ box.innerHTML=`<strong>${intro}</strong><ol><li>下载仓库 ZIP 并解压；电脑需要 Python 3。</li><li>在解压后的仓库目录打开终端，运行：</li></ol><pre>${cmd}</pre><p>脚本会先验网络、校验官方 usque、询问 Cloudflare 条款同意、只注册一次，并在 <code>warp-local/</code> 生成配置。导入后至少测一个节点的握手、出口 IP/地区和速度。</p>`;
+}
+async function copy(text,btn){await navigator.clipboard.writeText(text);const old=btn.textContent;btn.textContent='已复制';setTimeout(()=>btn.textContent=old,1400)}
+document.querySelectorAll('select').forEach(x=>x.addEventListener('change',render));
+$('copyPrompt').onclick=e=>copy($('prompt').textContent,e.target);
+$('copyCommand').onclick=e=>{const pre=document.querySelector('#result pre:last-of-type');copy(pre?pre.textContent:command(),e.target)};
+render();
+</script>
+</body></html>

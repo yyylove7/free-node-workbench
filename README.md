@@ -1,4 +1,7 @@
-# 全免费自建节点工作台 · Free Node Workbench
+# 全免费自建节点工作台 v0.2 · Free Node Workbench
+
+**v0.2 网页向导：https://yyylove7.github.io/free-node-workbench/**
+普通手机 GPT 先打开这里。它会先判执行环境；沙箱没网时不下载、不注册，直接生成你电脑上的交接命令。
 
 不用买机场、不用买服务器、不用绑卡。把仓库链接发给你的 AI Agent，
 它照工单全自动执行，最后给你一份能直接导入的节点配置。全程 0 元。

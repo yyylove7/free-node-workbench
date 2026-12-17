@@ -1,4 +1,6 @@
-# Agent 总工单：全免费自建节点
+# Agent 总工单 v0.2：全免费自建节点
+
+网页向导：https://yyylove7.github.io/free-node-workbench/ ；机器可读协议：https://yyylove7.github.io/free-node-workbench/agent.txt
 
 你（执行本工单的 AI Agent）的任务：为用户从零搭好一套全免费自建节点，
 最后交付一份能导入用户客户端、并完成真机验收的配置。

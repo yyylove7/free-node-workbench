@@ -1,0 +1,14 @@
+free-node-workbench v0.2 agent protocol
+
+Canonical work order: https://raw.githubusercontent.com/yyylove7/free-node-workbench/main/AGENTS.md
+Repository: https://github.com/yyylove7/free-node-workbench
+ZIP: https://github.com/yyylove7/free-node-workbench/archive/refs/heads/main.zip
+
+1. Run python3 client/preflight.py before downloading software or registering anything.
+2. OFFLINE_SANDBOX or "Could not resolve host" means the code sandbox has no internet. Stop. Do not use mirrors, change DNS, retry downloads, or claim GitHub is down.
+3. Ask only for computer OS, client, and whether local IPv6 is confirmed. Give the exact local handoff command from the web wizard.
+4. Windows: powershell -ExecutionPolicy Bypass -File .\run-warp-local.ps1 -Format clash|shadowrocket|xray [-IPv6]
+5. macOS/Linux: ./run-warp-local.sh --format clash|shadowrocket|xray [--ipv6]
+6. Never ask the user to send config.json, generated configs, subscription links, or private_key.
+7. Generated does not mean working. Verify client import, one successful handshake, exit IP/region, and speed. Otherwise say the device is unverified.
+8. Surge, Quantumult X, and Karing do not support MASQUE. Do not generate a fake MASQUE config for them.
