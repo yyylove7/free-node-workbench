@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>全免费自建节点工作台 v0.2</title>
+<title>全免费自建节点工作台 v0.3</title>
 <meta name="description" content="先判断 AI 执行环境，再把用户准确交接到本地脚本或联网 Agent。密钥只留在用户设备。">
 <style>
 :root{--paper:#F9F5EE;--soot:#13110F;--ochre:#A65313;--mal:#1A7F63;--red:#BA3B2C;--blue:#25769B;--line:#ddd2c2;--card:#fffaf2}
@@ -18,9 +18,9 @@ ol{padding-left:1.3em}.tag{display:inline-block;background:#eadfca;border-radius
 </style>
 </head>
 <body><main>
-<div class="eyebrow">FREE NODE WORKBENCH · v0.2</div>
+<div class="eyebrow">FREE NODE WORKBENCH · v0.3</div>
 <h1>先判环境，再搭节点</h1>
-<p>普通手机 GPT 能看网页，不代表它的代码沙箱能联网。v0.2 不再让它撞到 GitHub 下载失败才停下：它要先判断自己能不能执行，做不到就把你准确交接到自己的电脑。</p>
+<p>普通手机 GPT 能看网页，不代表它的代码沙箱能联网。v0.3 先判环境、再按目标分三档：A 公开落地池选国家（第三方不可信）、B 自有固定出口（AI 推荐）、C WARP 备用。2026-12-18 真机样本里 WARP 全 500ms+、出口中国、AI 不通，所以它不再当主线。</p>
 <p><span class="tag">0 元</span><span class="tag">密钥不出设备</span><span class="tag">不收集账号密码</span></p>
 
 <section class="card" aria-labelledby="wizard">
@@ -39,6 +39,13 @@ ol{padding-left:1.3em}.tag{display:inline-block;background:#eadfca;border-radius
 <label>本地网络有 IPv6 吗？
 <select id="ipv6"><option value="no">不知道 / 没有</option><option value="yes">确定有</option></select></label>
 </div>
+<label style="margin-top:14px">你的目标
+<select id="goal"><option value="daily">只上外网 / 日常（C 档 WARP）</option><option value="ai-public">要 AI 或指定国家，不绑卡（A 档公开池）</option><option value="ai-fixed">AI 长期稳定，愿意绑卡验证（B 档自有出口）</option></select></label>
+<fieldset style="border:1px solid var(--line);border-radius:12px;margin-top:14px"><legend><strong>需要哪些国家/地区？（可多选，一个不选就是 WARP-only）</strong></legend>
+<p><small>推荐：AI 为主选 US+SG，流媒体再加 JP/HK。一次 1–2 个就够，单国池几百个节点，健康检查吃电。没选的不会进配置。</small></p>
+<div id="countries"></div>
+<label style="font-weight:400;margin-top:10px"><input type="checkbox" id="consent"> 我知道公开免费节点由陌生第三方运营、不可信，只拿它做连通性和普通浏览</label>
+</fieldset>
 <div id="result" class="card ok" aria-live="polite"></div>
 <button id="copyCommand">复制命令</button>
 <a class="button secondary" href="https://github.com/yyylove7/free-node-workbench/archive/refs/heads/main.zip">下载仓库 ZIP</a>
@@ -47,7 +54,7 @@ ol{padding-left:1.3em}.tag{display:inline-block;background:#eadfca;border-radius
 
 <section>
 <h2>直接发给普通 GPT 的话</h2>
-<pre id="prompt">请打开 https://yyylove7.github.io/free-node-workbench/ ，并照仓库 AGENTS.md 执行：https://github.com/yyylove7/free-node-workbench
+<pre id="prompt">请打开仓库并照 AGENTS.md 执行：https://github.com/yyylove7/free-node-workbench （统一测试提示词在 docs/test-prompt.md）
 
 先做阶段 0A 环境门禁。你的代码沙箱如果没有外网，不要尝试下载 usque，不要向 Cloudflare 注册，不要换镜像或反复重试，也不要只让我自己解决网络。请问清我的电脑系统和客户端，然后直接给我对应的本地交接命令、导入方法和验收清单。不要让我把 config.json、YAML、订阅链接或密钥发给你。</pre>
 <button id="copyPrompt">复制这段话</button>
@@ -68,12 +75,15 @@ ol{padding-left:1.3em}.tag{display:inline-block;background:#eadfca;border-radius
 
 <section>
 <h2>为什么网页不替你注册？</h2>
-<p>因为密钥和令牌不该经过别人的服务器。v0.2 只做判断、交接和命令生成；注册与配置生成都留在你的电脑或你自己的联网 Agent 里。Surge、Quantumult X 和 Karing 不支持 MASQUE，页面会把这条边界直接告诉你，不会生成一份导不进去的假配置。</p>
+<p>因为密钥和令牌不该经过别人的服务器。v0.3 只做判断、交接和命令生成；注册与配置生成都留在你的电脑或你自己的联网 Agent 里。Surge、Quantumult X 和 Karing 不支持 MASQUE，页面会把这条边界直接告诉你，不会生成一份导不进去的假配置。</p>
 <small>免费 WARP 出口国家不可选、可能漂移。需要 AI/Google 固定出口或 Apple 美区时，再看仓库里的进阶路线。</small>
 </section>
 </main>
 <script>
 const $=id=>document.getElementById(id);
+const COUNTRIES=['US','JP','SG','HK','TW','KR','CA','DE','AU','NL','GB'];
+$('countries').innerHTML=COUNTRIES.map(c=>`<label style="display:inline-block;font-weight:400;margin:4px 12px 4px 0"><input type="checkbox" class="country" value="${c}"> ${c}</label>`).join('');
+const chosen=()=>[...document.querySelectorAll('.country:checked')].map(x=>x.value);
 function command(){
  const os=$('os').value, client=$('client').value, v6=$('ipv6').value==='yes';
  if(os==='none'||client==='surge') return '';
@@ -85,12 +95,27 @@ function render(){
  box.className='card '+((os==='none'||client==='surge')?'warn':'ok');
  if(client==='surge'){box.innerHTML='<strong>这个客户端不能用 MASQUE。</strong><p>别生成假配置。换 ClashMi、小火箭或新版 v2rayN；坚持用 Surge / Quantumult X / Karing，就走仓库说明里的 WireGuard 版 WARP，它是另一套密钥。</p>';return}
  if(os==='none'&&ex!=='agent'){box.innerHTML='<strong>只有手机和普通 GPT，暂时完不成注册。</strong><p>普通 GPT 的代码沙箱没网，网页也不会替你保管密钥。你需要一台自己的电脑，或换带联网虚拟机的 Agent。</p>';return}
- if(ex==='agent'){box.innerHTML=`<strong>让联网 Agent 先跑环境门禁。</strong><pre>python3 client/preflight.py</pre><p>只有结果是 READY，才继续：</p><pre>python3 client/bootstrap_warp.py --format ${client}${$('ipv6').value==='yes'?' --ipv6':''}</pre><p>不是 READY 就按工单分支停下，不要反复重试。</p>`;return}
+ if(ex==='agent'){box.innerHTML=`<strong>让联网 Agent 先跑环境门禁。</strong><pre>python3 client/preflight.py</pre><p>只有结果是 READY，才继续：</p><pre>python3 client/bootstrap_warp.py --format ${client}${$('ipv6').value==='yes'?' --ipv6':''}</pre><p>不是 READY 就按工单分支停下，不要反复重试。</p>`;appendTier(box);return}
  const intro=ex==='chat'?'普通 GPT 不该在沙箱里下载或注册。它应该把下面这一步交给你自己的电脑：':'在自己的电脑上完成这一步：';
  box.innerHTML=`<strong>${intro}</strong><ol><li>下载仓库 ZIP 并解压；电脑需要 Python 3。</li><li>在解压后的仓库目录打开终端，运行：</li></ol><pre>${cmd}</pre><p>脚本会先验网络、校验官方 usque、询问 Cloudflare 条款同意、只注册一次，并在 <code>warp-local/</code> 生成配置。导入后至少测一个节点的握手、出口 IP/地区和速度。</p>`;
+ appendTier(box);
+}
+function appendTier(box){
+ const goal=$('goal').value, cs=chosen(), ok=$('consent').checked;
+ let extra='';
+ if(goal==='ai-public'){
+  if(!cs.length) extra='<p><strong>A 档还没选国家。</strong>上面勾 1–2 个，或改成日常目标只用 WARP。</p>';
+  else if(!ok) extra='<p><strong>还差风险确认。</strong>公开节点不可信，勾上确认框才会生成带公开池的命令。</p>';
+  else extra=`<p>生成配置时带上你选的国家（${cs.join(', ')}），没选的不出现：</p><pre>python3 client/generate_yaml.py my.spec.local.json --countries ${cs.join(',')} --accept-public-exit-risk -o config.local.yaml --manifest manifest.local.json</pre><p>入口在「落地入口」组里可切优选/WARP/直连，验收三路对照；逐个国家测 trace 的 loc。</p>`;
+ } else if(goal==='ai-fixed'){
+  extra='<p><strong>B 档照仓库 routes/fixed-exit/README.md 走</strong>：Oracle/GCP 二选一，护栏先行，服务端跑 setup-singbox.sh。验收以 trace loc + AI 实际登录为准。</p>'+(cs.length&&ok?`<pre>python3 client/generate_yaml.py my.spec.local.json --countries ${cs.join(',')} --accept-public-exit-risk -o config.local.yaml --manifest manifest.local.json</pre><p>自有出口永远排在公开池前面。</p>`:'');
+ }
+ box.innerHTML+=extra;
+ const base=$('prompt').dataset.base||($('prompt').dataset.base=$('prompt').textContent);
+ $('prompt').textContent=base+`\n\n我的目标：${$('goal').selectedOptions[0].textContent}。我多选的国家：${cs.length?cs.join(', '):'空选（WARP-only）'}。${cs.length?(ok?'公开节点风险我已确认。':'公开节点风险我还没确认，先讲清再等我确认。'):''}没选的国家不要放进配置，最后按统一报告格式输出。`;
 }
 async function copy(text,btn){await navigator.clipboard.writeText(text);const old=btn.textContent;btn.textContent='已复制';setTimeout(()=>btn.textContent=old,1400)}
-document.querySelectorAll('select').forEach(x=>x.addEventListener('change',render));
+document.querySelectorAll('select,input').forEach(x=>x.addEventListener('change',render));
 $('copyPrompt').onclick=e=>copy($('prompt').textContent,e.target);
 $('copyCommand').onclick=e=>{const pre=document.querySelector('#result pre:last-of-type');copy(pre?pre.textContent:command(),e.target)};
 render();

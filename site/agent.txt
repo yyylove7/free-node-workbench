@@ -1,14 +1,14 @@
-free-node-workbench v0.2 agent protocol
+free-node-workbench v0.3 agent protocol
 
-Canonical work order: https://raw.githubusercontent.com/yyylove7/free-node-workbench/main/AGENTS.md
-Repository: https://github.com/yyylove7/free-node-workbench
-ZIP: https://github.com/yyylove7/free-node-workbench/archive/refs/heads/main.zip
+Repository (canonical entry): https://github.com/yyylove7/free-node-workbench
+Work order: https://raw.githubusercontent.com/yyylove7/free-node-workbench/main/AGENTS.md
+Unified test prompt: docs/test-prompt.md in the repository
 
 1. Run python3 client/preflight.py before downloading software or registering anything.
-2. OFFLINE_SANDBOX or "Could not resolve host" means the code sandbox has no internet. Stop. Do not use mirrors, change DNS, retry downloads, or claim GitHub is down.
-3. Ask only for computer OS, client, and whether local IPv6 is confirmed. Give the exact local handoff command from the web wizard.
-4. Windows: powershell -ExecutionPolicy Bypass -File .\run-warp-local.ps1 -Format clash|shadowrocket|xray [-IPv6]
-5. macOS/Linux: ./run-warp-local.sh --format clash|shadowrocket|xray [--ipv6]
-6. Never ask the user to send config.json, generated configs, subscription links, or private_key.
-7. Generated does not mean working. Verify client import, one successful handshake, exit IP/region, and speed. Otherwise say the device is unverified.
-8. Surge, Quantumult X, and Karing do not support MASQUE. Do not generate a fake MASQUE config for them.
+2. OFFLINE_SANDBOX or "Could not resolve host" means the code sandbox has no internet. Stop. Do not use mirrors, change DNS, or retry downloads; hand off exact local commands instead.
+3. Route by goal, not by habit. A 2026-12-18 device sample had WARP at 500ms+ with a China exit: X worked, AI did not. WARP (tier C) is daily/backup only; never claim it can choose a country or unlock AI. Tier A is public free nodes by country (untrusted third parties, opt-in with explicit risk consent). Tier B is the user's own Oracle/GCP fixed exit, recommended for AI.
+4. Before generating anything, ask the client/device and ask which countries the user needs as a multi-select. Only offer regions with a real source: US JP SG HK TW KR CA DE AU NL GB. Suggest combinations (AI: US+SG; streaming: add JP/HK) but never enable all by default. Empty selection means WARP-only. Unchosen countries must not appear in the config.
+5. Generate tier A only with --countries US,SG --accept-public-exit-risk after consent. Ingress stays switchable (preferred edgetunnel / WARP / direct); test all three, keep the fastest.
+6. Never ask the user to send config.json, generated configs, subscription links, or keys.
+7. Verify every selected country by trace loc on the real device. Generated does not mean working; anything without device evidence is unverified.
+8. Report in the unified format: environment verdict / selected countries / verified / unverified / next step.

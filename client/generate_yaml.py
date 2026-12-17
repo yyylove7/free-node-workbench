@@ -42,6 +42,16 @@ REQUIRED = {
 }
 CREDENTIAL_FIELDS = ("uuid", "password", "public_key", "short_id", "private_key")
 
+# A 档公开免费落地池：只在 spec 里明确 consent 后才生成。来源是公开仓库
+# Au1rxx/free-vpn-subscriptions（按出口国家分片的 Clash YAML，2026-12-18
+# 逐个验证过六个 URL 可达且含顶层 proxies）。这些节点由陌生第三方运营，
+# 本项目只负责把它们接成 proxy-providers 并做健康检查，不为其安全性背书。
+PUBLIC_EXIT_SOURCE = (
+    "https://github.com/Au1rxx/free-vpn-subscriptions/raw/main/"
+    "output/by-country/clash-{country}.yaml"
+)
+PUBLIC_EXIT_COUNTRIES = ("US", "JP", "SG", "HK", "TW", "KR", "CA", "DE", "AU", "NL", "GB")
+
 
 class SpecError(ValueError):
     pass
@@ -93,6 +103,21 @@ def validate(spec: dict) -> list[str]:
             raise SpecError(f"{where} {name}: role 必须是 entry（入口池）或 exit（固定出口）")
         if "bandwidth_mbps" not in node and ntype != "masque":  # masque 同账号接入点不比带宽
             warnings.append(f"{name} 未标注 bandwidth_mbps，AUTO 排序按 0 处理（建议实测后标注）")
+    public = spec.get("public_exit") or {}
+    if public.get("enabled"):
+        if public.get("consent") is not True:
+            raise SpecError(
+                "public_exit 必须同时写 consent: true。公开免费节点由陌生第三方运营，"
+                "能看到连接元数据、可能随时消失或作恶；没经用户明确确认不许启用")
+        countries = public.get("countries") or []
+        if not countries or any(c not in PUBLIC_EXIT_COUNTRIES for c in countries):
+            raise SpecError(
+                f"public_exit.countries 只能从 {list(PUBLIC_EXIT_COUNTRIES)} 里选，"
+                "建议一次只选 1-2 个（单国池可有几百个节点，健康检查吃电）")
+        if public.get("ingress", "edge") not in ("edge", "warp", "direct"):
+            raise SpecError("public_exit.ingress 必须是 edge / warp / direct（首选入口，组内可切）")
+        if len(countries) > 2:
+            warnings.append("public_exit 选了超过 2 个国家：健康检查量很大，手机上建议先留 1-2 个")
     if not any(n["role"] == "entry" for n in nodes):
         warnings.append("没有 entry 入口节点：链式出口和 Apple出口将无池可用")
     if not any(n["role"] == "exit" for n in nodes):
@@ -236,11 +261,13 @@ def generate(spec: dict) -> tuple[str, dict]:
     for node in exits:
         chained_name = f"{node['name']}-链式"
         # 链式版永远生成（有入口池时）：本地无 IPv6、直连被墙时靠它。
-        if entries:
+        # Hysteria2 是 UDP/QUIC，过不了 Worker 的 TCP 入口，只出直连版。
+        if entries and node["type"] != "hysteria2":
             add(node, name=chained_name, dialer="前置中转")
             ai_members.append(chained_name)
         if is_ipv6_literal(str(node["server"])) and not ipv6_local:
-            dropped.append(f"{node['name']} 直连版（IPv6 服务器但本地网络无 IPv6，只留链式版）")
+            keep = "只留链式版" if node["type"] != "hysteria2" else "UDP 过不了 TCP 入口，本机无 IPv6 时此节点不可用"
+            dropped.append(f"{node['name']} 直连版（IPv6 服务器但本地网络无 IPv6，{keep}）")
         else:
             add(node)
             auto_members.insert(0, node["name"])  # 固定出口直连排 AUTO 前面
@@ -251,9 +278,14 @@ def generate(spec: dict) -> tuple[str, dict]:
     # 去重保序
     apple_members = list(dict.fromkeys(apple_members))
 
-    def group(name, gtype, members, extra=()):
-        lines = [f"  - name: {q(name)}", f"    type: {gtype}", "    proxies:"]
-        lines += [f"      - {q(m)}" for m in members]
+    def group(name, gtype, members, extra=(), use=()):
+        lines = [f"  - name: {q(name)}", f"    type: {gtype}"]
+        if members:
+            lines.append("    proxies:")
+            lines += [f"      - {q(m)}" for m in members]
+        if use:
+            lines.append("    use:")
+            lines += [f"      - {q(u)}" for u in use]
         lines += list(extra)
         return lines
 
@@ -262,13 +294,75 @@ def generate(spec: dict) -> tuple[str, dict]:
         "    interval: 300",
         "    lazy: true",
     ]
+    # 入口分开成组，落地入口做成可手切的 select：WARP 在有些网络上
+    # 500ms+（2026-12-18 真机样本），链上落地只会更慢，所以优选入口
+    # 默认排前，WARP 和直连保留作对照测活，不把慢入口写死。
+    edge_names = [n["name"] for n in entries if n["type"] != "masque"]
+    warp_names = [n["name"] for n in entries if n["type"] == "masque"]
+    public = spec.get("public_exit") or {}
+    public_countries = list(public.get("countries") or []) if public.get("enabled") else []
+    ingress_pref = public.get("ingress", "edge")
+    ingress_groups = []
+    if edge_names:
+        ingress_groups.append(("edge", "入口-优选"))
+    if warp_names:
+        ingress_groups.append(("warp", "入口-WARP"))
+    ingress_groups.append(("direct", "DIRECT"))
+    ingress_groups.sort(key=lambda item: item[0] != ingress_pref)
+
     group_lines: list[str] = []
+    if edge_names:
+        group_lines += group("入口-优选", "fallback", edge_names, health)
+    if warp_names:
+        group_lines += group("入口-WARP", "url-test", warp_names,
+                             health + ["    tolerance: 100"])
     if entry_names:
-        group_lines += group("前置中转", "fallback", entry_names, health)
+        # 前置中转给自有固定出口的链式副本用，同样可切入口。
+        group_lines += group("前置中转", "select", [g for _, g in ingress_groups if g != "DIRECT"])
+    if public_countries:
+        group_lines += group("落地入口", "select", [g for _, g in ingress_groups])
+        for country in public_countries:
+            group_lines += group(
+                f"公开-{country}", "url-test", [],
+                health + ["    tolerance: 150", "    timeout: 5000"],
+                use=[f"public-{country.lower()}"])
+    public_groups = [f"公开-{c}" for c in public_countries]
     group_lines += group("AUTO", "fallback", auto_members, health)
-    group_lines += group("AI出口", "select", ai_members + ["AUTO"])
-    group_lines += group("Apple出口", "select", apple_members)
-    group_lines += group("PROXY", "select", ["AUTO"] + auto_members)
+    # 自有固定出口永远排在公开池前面；没有自有出口时公开池才顶上 AI。
+    group_lines += group("AI出口", "select", ai_members + public_groups + ["AUTO"])
+    group_lines += group("Apple出口", "select",
+                         list(dict.fromkeys(public_groups + apple_members)))
+    group_lines += group("PROXY", "select", ["AUTO"] + public_groups + auto_members)
+
+    provider_lines: list[str] = []
+    if public_countries:
+        provider_lines = [
+            "proxy-providers:",
+            "  # A 档公开免费落地池（用户已确认风险才生成）。第三方节点不可信：",
+            "  # 只适合连通性与普通浏览，重要账号登录和敏感数据请用自有固定出口。",
+            "  # 来源 Au1rxx/free-vpn-subscriptions，节点随时会死，靠健康检查轮换。",
+        ]
+        for country in public_countries:
+            provider_lines += [
+                f"  public-{country.lower()}:",
+                "    type: http",
+                f"    url: {q(PUBLIC_EXIT_SOURCE.format(country=country))}",
+                f"    path: {q(f'./proxy_providers/public-{country.lower()}.yaml')}",
+                "    interval: 21600",
+                "    health-check:",
+                "      enable: true",
+                '      url: "https://www.gstatic.com/generate_204"',
+                "      interval: 900",
+                "      timeout: 5000",
+                "      lazy: true",
+                "      expected-status: 204",
+                # UDP 类协议经 TCP 入口链式不可靠，链式池里先剔除。
+                '    exclude-type: "hysteria2|hysteria|tuic|wireguard"',
+                "    override:",
+                f"      additional-prefix: {q(country + '·')}",
+                '      dialer-proxy: "落地入口"',
+                "      udp: true",
+            ]
 
     rule_lines = [
         "  # 局域网/私有地址直连：投屏、局域网发现、路由器管理页",
@@ -324,15 +418,48 @@ def generate(spec: dict) -> tuple[str, dict]:
         "      - https://doh.pub/dns-query",
         "proxies:",
     ]
-    text = "\n".join(header + proxy_lines + ["proxy-groups:"] + group_lines
+    text = "\n".join(header + proxy_lines + provider_lines
+                     + ["proxy-groups:"] + group_lines
                      + ["rules:"] + rule_lines) + "\n"
     manifest = {
         "generator": "free-node-workbench/client/generate_yaml.py",
         "nodes": manifest_nodes,
         "dropped": dropped,
         "warnings": warnings,
+        "public_exit": {"countries": public_countries,
+                        "ingress": ingress_pref if public_countries else None,
+                        "consent": bool(public_countries),
+                        "source": "Au1rxx/free-vpn-subscriptions" if public_countries else None},
     }
     return text, manifest
+
+
+def apply_countries(spec: dict, countries: str | None, consent: bool,
+                    ingress: str = "edge") -> dict:
+    """把用户在工单/向导里多选的国家写进 spec（--countries US,SG）。
+
+    空字符串是明确的空选：关掉公开池，只剩 WARP/自有节点。非空必须
+    带风险确认；代码不在有源名单里直接报错，不生成半成品。
+    """
+    if countries is None:
+        return spec
+    chosen = [c.strip().upper() for c in countries.split(",") if c.strip()]
+    chosen = list(dict.fromkeys(chosen))
+    bad = [c for c in chosen if c not in PUBLIC_EXIT_COUNTRIES]
+    if bad:
+        raise SpecError(
+            f"没有这些地区的公开源：{bad}。现在实际有源的是 "
+            f"{list(PUBLIC_EXIT_COUNTRIES)}，不要凭愿望写国家代码")
+    if not chosen:
+        spec.pop("public_exit", None)
+        return spec
+    if not consent:
+        raise SpecError(
+            "选了公开免费节点就必须同时加 --accept-public-exit-risk："
+            "第三方节点不可信，只适合连通性与普通浏览，没经用户确认不许启用")
+    spec["public_exit"] = {"enabled": True, "consent": True,
+                           "countries": chosen, "ingress": ingress}
+    return spec
 
 
 def main(argv=None) -> int:
@@ -340,9 +467,17 @@ def main(argv=None) -> int:
     ap.add_argument("spec", help="节点参数 JSON（真实参数请用 *.local.json，勿提交 Git）")
     ap.add_argument("-o", "--out", default="config.local.yaml")
     ap.add_argument("--manifest", default=None, help="凭证哈希清单输出路径（建议 manifest.local.json）")
+    ap.add_argument("--countries", default=None,
+                    help="用户多选的公开落地地区，如 US,SG；空字符串=不启用公开池")
+    ap.add_argument("--accept-public-exit-risk", action="store_true",
+                    help="用户已确认第三方免费节点不可信的风险")
+    ap.add_argument("--public-ingress", choices=["edge", "warp", "direct"], default="edge",
+                    help="公开池首选入口（组内仍可手切）")
     args = ap.parse_args(argv)
     spec = json.loads(Path(args.spec).read_text(encoding="utf-8"))
     try:
+        spec = apply_countries(spec, args.countries,
+                               args.accept_public_exit_risk, args.public_ingress)
         text, manifest = generate(spec)
     except SpecError as exc:
         print(f"生成失败：{exc}", file=sys.stderr)

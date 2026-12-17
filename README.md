@@ -1,7 +1,7 @@
-# 全免费自建节点工作台 v0.2 · Free Node Workbench
+# 全免费自建节点工作台 v0.3 · Free Node Workbench
 
-**v0.2 网页向导：https://yyylove7.github.io/free-node-workbench/**
-普通手机 GPT 先打开这里。它会先判执行环境；沙箱没网时不下载、不注册，直接生成你电脑上的交接命令。
+仓库就是唯一入口：https://github.com/yyylove7/free-node-workbench
+想横向测各家 AI，复制 `docs/test-prompt.md` 的统一提示词发过去就行。
 
 不用买机场、不用买服务器、不用绑卡。把仓库链接发给你的 AI Agent，
 它照工单全自动执行，最后给你一份能直接导入的节点配置。全程 0 元。
@@ -10,7 +10,26 @@ No paid proxy, no VPS, no credit card. Hand this repo to your AI agent;
 it follows the work order end to end and delivers an importable proxy
 config. Zero cost throughout.
 
-## 两种路线 · Two routes
+## 三档出口 · Three exit tiers
+
+2026-12-18 真机样本：WARP 28 节点全 500ms+、出口中国、X 通 AI 不通。
+所以 WARP 降为备用，要 AI 直接选 A 或 B；国家由你多选
+（US/JP/SG/HK/TW/KR/CA/DE/AU/NL/GB），没选的不进配置。
+
+- **A 零绑卡公开落地池**：公开免费节点按国家分片，proxy-providers
+  健康检查 + 优选/WARP/直连可切入口链式。能选国家、今天就能用，
+  但第三方节点不可信，只适合连通性与普通浏览，确认风险才启用。
+- **B 自有固定出口**：Oracle/GCP Always Free + sing-box 一键脚本，
+  edgetunnel 优选 443 链式。AI 长期推荐，要绑卡验证、护栏内 $0。
+- **C WARP-only**：零注册日常/备用，选不了国家，不保证 AI。
+
+A real-device sample on 2026-12-18 showed WARP at 500ms+ with a China
+exit: X worked, AI did not. WARP is now the backup tier. Pick A (public
+free nodes by country, untrusted third parties, opt-in only) or B (your
+own Oracle/GCP fixed exit, recommended for AI) instead. You choose the
+countries; unchosen ones never enter the config.
+
+## 原有路线细节 · Two routes
 
 - **极简路线（默认，约 5 分钟）**：零注册流程。Agent 一键注册
   Cloudflare WARP（MASQUE 协议），密钥本地生成，展开成 28 个接入点
@@ -93,8 +112,7 @@ v2rayN 的格式参数见 `routes/warp-masque/README.md`。
 | 2 | Oracle / GCP Always Free 固定出口（sing-box） | 0，需绑卡验证 | AI/Google 登录不跳 IP |
 | 3 | NeoHeberg / GetIP 等机会型免费 | 0，要抢/手动续 | 备用出口，有则加 |
 
-当前包含：环境门禁 + 极简 WARP 本地安装脚本 + 进阶第 1 层工单 + 多客户端生成器 + 验收脚本。
-第 2 层工单在 v0.3 加入（生成器已支持固定出口与链式分组）。
+当前包含：环境门禁 + 三档出口工单 + 服务端一键脚本 + WARP 出口实测 + 多客户端生成器 + 验收脚本。云上真机部署和 A 档真机链式仍未验，文档里如实标注。
 
 为什么要分层：第 1 层出口是共享池，地区会漂移，
 Google/AI 登录、Apple 美区这类认固定 IP 的服务不能只靠它；
@@ -132,6 +150,9 @@ GCP 路线尤其注意：**公网 IPv4 不免费**（约 $3.65/月），真 $0 �
 AGENTS.md 给 AI Agent 的总工单（核心文件）
 skill/SKILL.md 同一流程的 Skill 形态
 routes/edgetunnel/ 第 1 层：部署与优选池
+routes/public-exit/ A 档公开落地池
+routes/fixed-exit/ B 档 Oracle/GCP + setup-singbox.sh
+docs/test-prompt.md 统一测试提示词
 client/generate_yaml.py 节点参数 -> Clash/Mihomo YAML（零依赖）
 verify/check.py 生成物验收（结构/凭证哈希/分组引用）
 examples/ 参数示例（虚构，不可连接）
@@ -144,7 +165,7 @@ tests/ 生成器单元测试
 
 - v0.1 仓库骨架 + Agent 工单 + edgetunnel 路线 + YAML 生成器 + 验收脚本 ✅
 - v0.2 工作台网站：四步向导，浏览器本地生成任务包与 YAML
-- v0.3 Oracle + GCP 固定出口工单与开机脚本
+- v0.3 三档出口（公开落地池 / Oracle+GCP 固定出口 / WARP 备用）+ 国家多选 ✅（云上真机未验）
 - v1.0 机会型插件、优选池定期重测
 
 第三方项目（edgetunnel、sing-box、Mihomo 等）归各自作者所有，遵循各自许可证。

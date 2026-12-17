@@ -1,6 +1,6 @@
-# Agent 总工单 v0.2：全免费自建节点
+# Agent 总工单 v0.3：全免费自建节点
 
-网页向导：https://yyylove7.github.io/free-node-workbench/ ；机器可读协议：https://yyylove7.github.io/free-node-workbench/agent.txt
+仓库是唯一入口：https://github.com/yyylove7/free-node-workbench ；统一测试提示词见 docs/test-prompt.md，机器可读协议见 site/agent.txt。
 
 你（执行本工单的 AI Agent）的任务：为用户从零搭好一套全免费自建节点，
 最后交付一份能导入用户客户端、并完成真机验收的配置。
@@ -10,11 +10,14 @@
 
 1. **不许跳步，不许合并步骤，不许用「应该没问题」代替验证。**
 每阶段末尾有验收项，逐项给出证据（命令输出/截图要点/实测数字）再进下一阶段。
-2. **默认极简路线零注册；进阶路线一邮箱 + 一保险箱。**
-默认先跑 WARP MASQUE 极简路线（routes/warp-masque/README.md）：
-不用邮箱、域名、Cloudflare 账号，用户只确认一次条款，
-Agent 注册 usque、生成 YAML、验证交付。只有用户需要固定出口
-（AI/Google 登录、Apple 美区）时才升级进阶路线，那时用户准备
+2. **先按目标分流，别拿 WARP 当万能主线。**
+2026-12-18 真机样本（单一样本，不代表所有网络）：WARP MASQUE 28 个
+节点延迟全 500ms+、出口标成中国、X 能上但 AI 连不上。结论写死在工单里：
+WARP 只作零注册日常/备用（C 档），不宣称能选国家或解锁 AI。出口分三档：
+A 公开免费落地池（零绑卡、选国家、第三方不可信，routes/public-exit/）、
+B 自有固定出口（Oracle/GCP，AI 长期推荐，routes/fixed-exit/）、
+C WARP-only 备用。要 AI 的用户直接进 A 或 B，不先跑 WARP 当主线。
+进 B 档或要优选入口时用户准备
 两样：一个专用邮箱（不建议用主邮箱）和一个安全密码箱
 （如 Agent 平台的 Secure Vault / 1Password）。DNSHE、Cloudflare、
 云厂商每个账号一个独立强密码，全部只存保险箱；
@@ -66,28 +69,47 @@ GitHub 故障，不要改 DNS、换镜像或反复重试。
 这些文件只留在用户电脑；后续验收只需要客户端是否报错、出口地区/IP 是否变化、
 测速数字和错误原文（先删掉密钥）。
 
-### 0B. 用户环境与路线
+### 0B. 目标、国家多选与路线
 
-先问目标，默认极简路线（WARP MASQUE，零注册，见
-routes/warp-masque/README.md），跑通交付后再问要不要升级。
-只有选进阶路线（edgetunnel + 固定出口）时，才确认两样基础设施：
-- 专用邮箱：全流程所有账号（DNSHE/Cloudflare/云厂商）统一用它注册，
-  方便收验证码与续期提醒；不建议用主邮箱，隔离封号与垃圾邮件风险。
-- 安全密码箱：用户在保险箱里为每个服务预置/生成独立强密码，
-  Agent 只调用保险箱填写，不接触明文。没有保险箱的 Agent 环境，
-  退回「用户本人登录、Agent 接手后续」的半自动模式，并向用户说明。
+先问目标，再定档，不许默认 WARP 跑完再说：
+
+- 只上外网/X/日常 → C 档 WARP 就够，跑通交付，不强推升级；
+- 要 AI 或指定国家、且不绑卡 → A 档公开落地池，先讲清第三方不可信，
+  用户确认风险才启用；
+- 要 AI 长期稳定、愿意绑卡验证 → B 档自有固定出口，
+  入口用 edgetunnel 优选 443 链式；
+- Apple 美区/流媒体 → 通常 A 档选对国家，或 B 档加 A 档备用。
+
+**国家必须让用户多选，不替他默认全开。** 用多选问题问，选项只列实际
+有源的地区：US / JP / SG / HK / TW / KR / CA / DE / AU / NL / GB。
+给推荐组合帮他选，但决定是他的：AI 为主选 US+SG；流媒体再加 JP/HK；
+只要近、快就 SG/HK。提醒一次选 1-2 个就够（单国池几百个节点，
+健康检查吃电），想多选也不拦。空选是合法答案，等于 WARP-only。
+选择原样写进生成命令 `--countries US,SG`，没选的国家不许出现在配置里。
 
 逐项确认并记录（缺项就问，不许猜）：
 
-- 目标：只上外网 / 还要 AI 固定出口 / 还要 Apple 美区 / 全套
-- 运营商：移动 / 电信 / 联通（决定优选 IP 池）；主要使用场景是手机流量还是家里 WiFi
-- 家里宽带有无公网 IPv6（决定固定出口能否直连，还是必须链式）
+- 目标与档位：日常 / AI / Apple 美区 / 流媒体；A、B、C 哪档或组合
+- 国家多选结果（A 档才问；B 档问出口地区偏好）
+- 运营商：移动 / 电信 / 联通（决定优选 IP 池）；手机流量还是家里 WiFi
+- 家里宽带有无公网 IPv6（决定固定出口能否直连）
 - 设备与客户端：iPhone（Clash Mi 等）/ 安卓 / Windows（Clash Verge 等）/ 路由器
-- 只有需要固定出口时才继续问：有没有自己的域名、愿不愿意绑卡做云厂商验证
+- 只有 B 档/优选入口才继续问域名、绑卡、专用邮箱和密码箱：
+  邮箱统一注册各账号，密码只存保险箱，Agent 不看明文；
+  没有保险箱就退回「用户本人登录、Agent 接手后续」并说明。
 
-验收：复述环境判定、客户端与路线给用户确认。极简路线不要为了凑表追问域名和绑卡。
+验收：复述环境判定、档位、所选国家和客户端给用户确认。
+C 档不要为了凑表追问域名和绑卡。
 
-## 阶段 1：默认极简路线（WARP MASQUE）
+### 延迟门槛（全程适用）
+
+- 优选入口单跳握手中位 ≤180ms 算合格，>250ms 先重测换池，别交付；
+- 链式落地（入口+出口）≤350ms 可用，>500ms 不算主线，只能留作备用；
+- WARP 全池 500ms+ 时如实报「这条网络上 WARP 只能备用」，转 A/B 档，
+  不要让用户在 28 个慢节点里自己找奇迹。延迟之外还要测下载：
+  入口晚高峰个位数 Mbps 同样触发重测换池。
+
+## 阶段 1（C 档/备用入口）：WARP MASQUE
 
 细则见 `routes/warp-masque/README.md`。`READY` 环境直接运行
 `python3 client/bootstrap_warp.py --format <clash|shadowrocket|xray>`：
@@ -98,9 +120,11 @@ routes/warp-masque/README.md），跑通交付后再问要不要升级。
 
 脚本生成成功只算「配置已生成」。验收还要用户真机导入无报错，至少一个节点
 握手成功，并记录出口 IP/地区与速度。没有这些证据就写「真机未验」。
-日常需求已满足时到此交付，不强推下面的进阶路线。
+日常需求已满足时到此交付。WARP 也可留作 A 档的备用入口；本机有
+Mihomo 时可用 `client/probe_warp_exit.py` 逐个实测真实出口
+（loc/colo/往返），只留最快的几个——它测的是事实，变不出没分配的国家。
 
-## 阶段 2（进阶）：第 1 层入口（Cloudflare edgetunnel）
+## 阶段 2（A/B 档入口）：第 1 层入口（Cloudflare edgetunnel 优选 443）
 
 细则见 `routes/edgetunnel/README.md`，顺序如下：
 
@@ -142,33 +166,33 @@ ADMIN 决定谁能改订阅配置）。
 入口晚高峰个位数 Mbps → 池子老化，按路线 README 重测换池，
 这不是配置错误（实测发生过整池退役）。
 
-## 阶段 3（进阶）：第 2 层固定出口（可选，v0.3 工单补全）
+## 阶段 3：出口（A 档公开池 / B 档自有固定出口）
 
-目标含 AI 固定出口且用户愿意绑卡时才做。路线二选一：
-Oracle Always Free（ARM 2 OCPU/12GB 为现行额度，不许按旧教程开 4/24；
-注册被拒/无容量是正常分支，转 GCP）或 GCP Always Free
-（e2-micro 只在 us-west1/us-central1/us-east1；**不开公网 IPv4**，
-IPv6-only + Standard 网络层；预算告警设 $0）。
-服务端装 sing-box（VLESS+REALITY），加固规则与 gstatic 例外见
-`docs/pitfalls.md`。产出整理成 spec 的 exit 节点。
+A 档（routes/public-exit/README.md）：不部署服务器。生成时带上用户
+多选的国家和风险确认，Mihomo 以 proxy-providers 拉取公开源并健康检查，
+经 `落地入口` 组（优选/WARP/直连可切）链式拨出。风险警告在交付说明里
+重复一次：第三方节点不可信，只适合连通性与普通浏览。
 
-在 v0.3 工单发布前，本阶段由你按上述要点临场执行，
-并把每一步的实际命令与结果记录给用户；不许引用不存在的脚本。
+B 档（routes/fixed-exit/README.md）：Oracle 与 GCP 二选一，工单含费用
+护栏、本人操作关口和失败分支，照着走不许临场发挥。服务端跑
+`routes/fixed-exit/setup-singbox.sh`，取回 0600 的 exit spec 片段合并进
+spec。验收以 trace `loc` + 用户本人 AI 实际登录为准；云 IP 也可能被
+AI 风控，登录不过换区/换机，不交付成「应该能用」。
 
-验收：出口 IP 固定且与预期地区一致；Google 204 通；
-AI 服务登录不跳地区（用户本人登录验证，你不碰他的账号）。
-
-## 阶段 4（进阶）：生成 YAML 并验收
+## 阶段 4：生成 YAML 并验收
 
 ```bash
-python3 client/generate_yaml.py my.spec.local.json -o config.local.yaml --manifest manifest.local.json
+python3 client/generate_yaml.py my.spec.local.json --countries US,SG --accept-public-exit-risk -o config.local.yaml --manifest manifest.local.json
+# 国家换成用户实际多选的；没选 A 档就去掉 --countries 和风险确认
 python3 verify/check.py my.spec.local.json config.local.yaml manifest.local.json
 ```
 
 验收清单（逐项报 PASS/FAIL/未验）：
 1. `verify/check.py` 全部 PASS（结构、凭证哈希、分组引用、无占位符）；
 2. YAML 导入用户客户端无报错；
-3. 真机握手：AUTO、AI出口、Apple出口 三组各切一次，出口 IP 符合预期；
+3. 真机握手：AUTO、AI出口、Apple出口 三组各切一次；A 档逐个所选国家
+   测 trace `loc` 对上，没选的国家不出现；入口三路（优选/WARP/直连）
+   对照测活留最快的；B 档出口 IP 与云机一致；
 4. 国内站直连、局域网设备（投屏/打印机/路由器页）可达；
 5. DNS 无泄漏（在线检测或客户端日志）；
 6. 速度实测记录（含时间段；晚高峰未测就写未验）；

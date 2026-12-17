@@ -105,3 +105,42 @@ class TestMasque(unittest.TestCase):
         yaml_text, _ = generate(spec)
         self.assertEqual(yaml_text.count("type: masque"), 28)
         self.assertIn("AAAABBBB==", yaml_text)
+
+
+class TestPublicExitCountries(unittest.TestCase):
+    def _gen(self, countries, consent=True):
+        from generate_yaml import apply_countries
+        spec = apply_countries(copy.deepcopy(SPEC), countries, consent)
+        return generate(spec)
+
+    def test_multi_select_only_chosen_countries(self):
+        import yaml
+        text, manifest = self._gen("US,SG")
+        doc = yaml.safe_load(text)
+        self.assertEqual(sorted(doc["proxy-providers"]), ["public-sg", "public-us"])
+        groups = {g["name"]: g for g in doc["proxy-groups"]}
+        self.assertIn("公开-US", groups); self.assertIn("公开-SG", groups)
+        for absent in ("公开-JP", "公开-HK", "公开-TW", "公开-KR"):
+            self.assertNotIn(absent, groups)
+        self.assertEqual(groups["落地入口"]["proxies"][0], "入口-优选")
+        self.assertIn("DIRECT", groups["落地入口"]["proxies"])
+        self.assertEqual(doc["proxy-providers"]["public-us"]["override"]["dialer-proxy"], "落地入口")
+        self.assertEqual(manifest["public_exit"]["countries"], ["US", "SG"])
+
+    def test_single_select(self):
+        text, _ = self._gen("jp")
+        self.assertIn("public-jp:", text); self.assertNotIn("public-us:", text)
+
+    def test_empty_select_is_warp_only(self):
+        spec = copy.deepcopy(SPEC)
+        spec["public_exit"] = {"enabled": True, "consent": True, "countries": ["US"]}
+        from generate_yaml import apply_countries
+        text, manifest = generate(apply_countries(spec, "", False))
+        self.assertNotIn("proxy-providers:", text)
+        self.assertEqual(manifest["public_exit"]["countries"], [])
+
+    def test_invalid_country_and_missing_consent_rejected(self):
+        with self.assertRaises(SpecError):
+            self._gen("US,XX")
+        with self.assertRaises(SpecError):
+            self._gen("US", consent=False)

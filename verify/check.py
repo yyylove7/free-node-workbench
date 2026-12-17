@@ -59,6 +59,13 @@ def main(argv=None) -> int:
 
     # 3. 重新生成比对：YAML 必须与当前生成器对同一参数的输出逐字一致，
     #    防止手工改 YAML 后与参数漂移（改参数请改 spec 再生成）。
+    recorded = manifest.get("public_exit") or {}
+    if recorded.get("countries"):
+        spec["public_exit"] = {"enabled": True, "consent": True,
+                               "countries": recorded["countries"],
+                               "ingress": recorded.get("ingress") or "edge"}
+    elif "public_exit" in manifest:
+        spec.pop("public_exit", None)
     expected_text, _ = generate(spec)
     same = hashlib.sha256(yaml_text.encode()).hexdigest() == \
         hashlib.sha256(expected_text.encode()).hexdigest()
