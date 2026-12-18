@@ -65,3 +65,11 @@ python3 client/refresh_public.py my.spec.local.json \
    重跑 `refresh_public.py` 重新精选，再怀疑入口。
 4. 交付说明必须重复风险警告，并写清：这档适合什么、不适合什么、
    想长期用 AI 就升级 B 档。
+
+## 真机样本（2026-12-18）
+
+iPhone + ClashMi，US+SG，上限 26：最终配置 26 个代理（WARP 6 + US 10 +
+SG 10），两国节点全活；US 出口地区为美国（组内 447–540ms），SG 出口为
+新加坡（338–354ms），Claude 可以打开。慢主要在 WARP 入口（同机样本
+1512ms），落地本身不差；想降延迟先对照直连入口，长期解法是换
+edgetunnel 优选入口。单一样本，不代表所有运营商与时段；下载测速未验。
